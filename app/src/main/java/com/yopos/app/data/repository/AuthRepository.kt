@@ -245,14 +245,14 @@ class AuthRepositoryImpl @Inject constructor(
         config: OutletConfig
     ): PinVerifyResult {
         val now = System.currentTimeMillis()
-        val actualLockout = prefs.pinLockoutUntilFlow.firstOrNull() ?: 0L
+        val actualLockout = prefs.pinLockoutUntilFlow.first()
         if (actualLockout > now) {
             return PinVerifyResult.LockedOut(((actualLockout - now) / 1000L).coerceAtLeast(1L))
         }
 
         val cleanPin = pin.trim()
-        val quickPin = (prefs.quickLockPinFlow.firstOrNull()
-            ?: config.quickLockPinCloud.ifBlank { "0000" }).trim()
+        val quickPin = prefs.quickLockPinFlow.first()
+            .ifBlank { config.quickLockPinCloud.ifBlank { "0000" } }.trim()
 
         val staff = getCachedStaffForOutlet(orgId, outletId)
         val staffMatch = staff.firstOrNull { it.pin.trim() == cleanPin && cleanPin.isNotEmpty() }
