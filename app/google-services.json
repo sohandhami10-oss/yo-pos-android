@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "403221802351",
+    "firebase_url": "https://hotel-pos-14052-default-rtdb.firebaseio.com",
+    "project_id": "hotel-pos-14052",
+    "storage_bucket": "hotel-pos-14052.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:403221802351:android:ae2a55d8a2f689e6824c9a",
+        "android_client_info": {
+          "package_name": "com.yopos.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAAPicYG_yN-mtixS189h9MTQzaA6LuPco"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

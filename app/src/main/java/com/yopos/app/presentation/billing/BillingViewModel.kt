@@ -1,0 +1,172 @@
+package com.yopos.app.presentation.billing
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.yopos.app.data.repository.BillingAndTablesRepository
+import com.yopos.app.data.repository.PosRepository
+import com.yopos.app.domain.model.*
+import com.yopos.app.util.EscPosPrinterManager
+import com.yopos.app.util.NetworkMonitor
+import com.yopos.app.util.PairedPrinterDevice
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+enum class BillFilter(val label: String) {
+    ALL("All"),
+    UNPAID("Unpaid"),
+    PARTIAL("Partial"),
+    PAID("Paid"),
+    VOIDED("Voided")
+}
+
+data class BillingUiState(
+    val invoices: List<Invoice> = emptyList(),
+    val tables: List<TableInfo> = emptyList(),
+    val filter: BillFilter = BillFilter.ALL,
+    val selectedInvoice: Invoice? = null,
+    val pairedPrinters: List<PairedPrinterDevice> = emptyList(),
+    val isBusy: Boolean = false,
+    val message: String? = null
+)
+
+@HiltViewModel
+class BillingViewModel @Inject constructor(
+    private val posRepository: PosRepository,
+    private val billingRepo: BillingAndTablesRepository,
+    private val printerManager: EscPosPrinterManager,
+    private val networkMonitor: NetworkMonitor
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(BillingUiState())
+    val uiState: StateFlow<BillingUiState> = _uiState.asStateFlow()
+
+    private var currentOrgId = "default_org"
+    private var currentOutletId = ""
+    private var currentOperator = OperatorContext()
+    private var currentConfig = OutletConfig()
+    private var observeJob: Job? = null
+
+    fun bind(orgId: String, outletId: String, operator: OperatorContext, config: OutletConfig) {
+        currentOperator = operator
+        currentConfig = config
+        if (currentOrgId == orgId && currentOutletId == outletId && observeJob != null) return
+        currentOrgId = orgId
+        currentOutletId = outletId
+        observeJob?.cancel()
+        observeJob = viewModelScope.launch {
+            combine(
+                posRepository.observeRecentInvoices(outletId),
+                posRepository.observeTables(outletId)
+            ) { invoices, tables -> invoices to tables }
+                .collectLatest { (invoices, tables) ->
+                    _uiState.update { st ->
+                        val refreshedSelected = st.selectedInvoice?.let { sel ->
+                            invoices.firstOrNull { it.id == sel.id } ?: sel
+                        }
+                        st.copy(
+                            invoices = invoices,
+                            tables = tables,
+                            selectedInvoice = refreshedSelected
+                        )
+                    }
+                }
+        }
+    }
+
+    fun setFilter(filter: BillFilter) {
+        _uiState.update { it.copy(filter = filter) }
+    }
+
+    fun selectInvoice(invoice: Invoice?) {
+        _uiState.update { it.copy(selectedInvoice = invoice) }
+    }
+
+    fun refreshPrinters() {
+        _uiState.update { it.copy(pairedPrinters = printerManager.getPairedPrinters()) }
+    }
+
+    fun recordPayment(invoice: Invoice, method: String, amountPaise: Long, reference: String = "") {
+        val tableId = _uiState.value.tables.firstOrNull { it.name == invoice.table }?.id
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val res = billingRepo.recordPayment(
+                orgId = currentOrgId,
+                outletId = currentOutletId,
+                invoice = invoice,
+                method = method,
+                amountPaise = amountPaise,
+                reference = reference,
+                tableId = tableId,
+                operator = currentOperator,
+                isOnline = networkMonitor.isOnline()
+            )
+            res.onSuccess { updated ->
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        selectedInvoice = updated,
+                        message = if (updated.status == BillStatus.PAID) "Payment settled (${updated.paymentMethod})"
+                        else "Partial payment recorded"
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isBusy = false, message = err.message ?: "Payment failed") }
+            }
+        }
+    }
+
+    fun printBluetooth(deviceAddress: String, invoice: Invoice) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val res = printerManager.printInvoice(deviceAddress, invoice, currentConfig)
+            _uiState.update {
+                it.copy(
+                    isBusy = false,
+                    message = res.fold(
+                        onSuccess = { "Sent to thermal printer" },
+                        onFailure = { e -> "Print failed: ${e.message}" }
+                    )
+                )
+            }
+        }
+    }
+
+    fun issueRefund(invoice: Invoice, refundPaise: Long, reason: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val res = billingRepo.issueCreditNote(
+                currentOrgId, currentOutletId, invoice, refundPaise, reason, currentOperator, networkMonitor.isOnline()
+            )
+            _uiState.update {
+                it.copy(
+                    isBusy = false,
+                    message = res.fold(
+                        onSuccess = { "Credit Note issued" },
+                        onFailure = { e -> e.message ?: "Refund failed" }
+                    )
+                )
+            }
+        }
+    }
+
+    fun voidInvoice(invoice: Invoice, reason: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val res = billingRepo.voidInvoice(currentOrgId, currentOutletId, invoice, reason, currentOperator)
+            _uiState.update {
+                it.copy(
+                    isBusy = false,
+                    selectedInvoice = null,
+                    message = res.fold(onSuccess = { "Invoice voided" }, onFailure = { e -> e.message ?: "Void failed" })
+                )
+            }
+        }
+    }
+
+    fun clearMessage() {
+        _uiState.update { it.copy(message = null) }
+    }
+}

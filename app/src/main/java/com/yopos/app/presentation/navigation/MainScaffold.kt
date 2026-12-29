@@ -1,0 +1,482 @@
+package com.yopos.app.presentation.navigation
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.yopos.app.domain.model.AuthSessionState
+import com.yopos.app.domain.model.OutletConfig
+import com.yopos.app.domain.model.ThemeModeOption
+import com.yopos.app.presentation.billing.BillingScreen
+import com.yopos.app.presentation.cfd.CfdScreen
+import com.yopos.app.presentation.common.YoPosWordmark
+import com.yopos.app.presentation.common.theme.YoEmerald
+import com.yopos.app.presentation.common.theme.YoWarning
+import com.yopos.app.presentation.customers.CustomersScreen
+import com.yopos.app.presentation.dashboard.DashboardScreen
+import com.yopos.app.presentation.kds.KdsScreen
+import com.yopos.app.presentation.pos.PosScreen
+import com.yopos.app.presentation.pos.PosViewModel
+import com.yopos.app.presentation.reports.ReportsScreen
+import com.yopos.app.presentation.settings.DigitalMenuBoardScreen
+import com.yopos.app.presentation.settings.SettingsScreen
+import com.yopos.app.presentation.staff.StaffAndShiftsScreen
+import com.yopos.app.presentation.superadmin.SuperAdminHostScreen
+import com.yopos.app.presentation.tables.TablesScreen
+import com.yopos.app.presentation.waitlist.WaitlistAndReservationsScreen
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MainScaffold(
+    session: AuthSessionState.Authenticated,
+    config: OutletConfig,
+    isOnline: Boolean,
+    pendingOutboxCount: Int,
+    themeMode: ThemeModeOption,
+    widthSizeClass: WindowWidthSizeClass,
+    onOpenOutletSelector: () -> Unit,
+    onLockTerminal: () -> Unit,
+    onToggleTheme: () -> Unit,
+    onSetThemeMode: (ThemeModeOption) -> Unit,
+    onSignOut: () -> Unit,
+    onUserInteraction: () -> Unit
+) {
+    val navController = rememberNavController()
+    val backStack by navController.currentBackStackEntryAsState()
+    val currentRoute = backStack?.destination?.route
+
+    val role = session.operator.role
+    val primaryTabs = remember(role) { AppDestination.accessiblePrimaryTabs(role) }
+    val moreModules = remember(role, config.featureFlags) {
+        AppDestination.accessibleMoreModules(role, config.featureFlags)
+    }
+    val startRoute = remember(primaryTabs) {
+        primaryTabs.firstOrNull()?.route ?: AppDestination.KDS.route
+    }
+
+    var showMoreSheet by remember { mutableStateOf(false) }
+    val useNavRail = widthSizeClass != WindowWidthSizeClass.Compact
+
+    fun navigateTo(dest: AppDestination) {
+        onUserInteraction()
+        navController.navigate(dest.route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
+                navigationIcon = {
+                    IconButton(onClick = {
+                        onUserInteraction()
+                        showMoreSheet = true
+                    }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Menu,
+                            contentDescription = "Menu"
+                        )
+                    }
+                },
+                title = {
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                onUserInteraction()
+                                onOpenOutletSelector()
+                            }
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            YoPosWordmark(textStyle = MaterialTheme.typography.titleLarge)
+                            Icon(
+                                imageVector = Icons.Rounded.ArrowDropDown,
+                                contentDescription = "Switch Outlet",
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = "${session.activeOutlet?.name ?: config.resName} • ${session.operator.displayName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                },
+                actions = {
+                    // Online / Outbox badge pill
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = (if (isOnline) YoEmerald else YoWarning).copy(alpha = 0.14f),
+                        modifier = Modifier.padding(end = 2.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isOnline) YoEmerald else YoWarning)
+                            )
+                            Text(
+                                text = when {
+                                    !isOnline -> "OFFLINE ($pendingOutboxCount)"
+                                    pendingOutboxCount > 0 -> "SYNC ($pendingOutboxCount)"
+                                    else -> "LIVE"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isOnline) YoEmerald else YoWarning
+                            )
+                        }
+                    }
+
+                    IconButton(onClick = {
+                        onUserInteraction()
+                        onToggleTheme()
+                    }) {
+                        Icon(
+                            imageVector = if (themeMode == ThemeModeOption.LIGHT) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                            contentDescription = "Toggle Theme"
+                        )
+                    }
+
+                    if (config.posPinLock) {
+                        IconButton(onClick = onLockTerminal) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = "Lock Terminal"
+                            )
+                        }
+                    }
+                }
+            )
+        },
+        bottomBar = {
+            if (!useNavRail) {
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp
+                ) {
+                    primaryTabs.forEach { tab ->
+                        val selected = currentRoute == tab.route
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = { navigateTo(tab) },
+                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                            label = { Text(tab.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                            )
+                        )
+                    }
+                    NavigationBarItem(
+                        selected = moreModules.any { it.route == currentRoute },
+                        onClick = {
+                            onUserInteraction()
+                            showMoreSheet = true
+                        },
+                        icon = { Icon(Icons.Rounded.MoreHoriz, contentDescription = "More") },
+                        label = { Text("More") },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                            indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                        )
+                    )
+                }
+            }
+        }
+    ) { innerPadding ->
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            if (useNavRail) {
+                NavigationRail(
+                    containerColor = MaterialTheme.colorScheme.surface
+                ) {
+                    primaryTabs.forEach { tab ->
+                        NavigationRailItem(
+                            selected = currentRoute == tab.route,
+                            onClick = { navigateTo(tab) },
+                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                            label = { Text(tab.label) }
+                        )
+                    }
+                    NavigationRailItem(
+                        selected = moreModules.any { it.route == currentRoute },
+                        onClick = {
+                            onUserInteraction()
+                            showMoreSheet = true
+                        },
+                        icon = { Icon(Icons.Rounded.MoreHoriz, contentDescription = "More") },
+                        label = { Text("More") }
+                    )
+                }
+            }
+
+            val sharedPosViewModel: PosViewModel = hiltViewModel()
+            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                NavHost(
+                    navController = navController,
+                    startDestination = startRoute
+                ) {
+                    composable(AppDestination.DASHBOARD.route) {
+                        DashboardScreen(
+                            orgId = session.user.orgId,
+                            outletId = session.activeOutlet?.outletId.orEmpty(),
+                            config = config,
+                            onNewOrderClick = { navigateTo(AppDestination.POS) },
+                            onKotViewClick = { navigateTo(AppDestination.KDS) },
+                            onViewAllClick = { showMoreSheet = true }
+                        )
+                    }
+                    composable(AppDestination.POS.route) {
+                        PosScreen(
+                            orgId = session.user.orgId,
+                            outletId = session.activeOutlet?.outletId.orEmpty(),
+                            operator = session.operator,
+                            config = config,
+                            widthSizeClass = widthSizeClass,
+                            viewModel = sharedPosViewModel
+                        )
+                    }
+                    composable(AppDestination.TABLES.route) {
+                        TablesScreen(
+                            orgId = session.user.orgId,
+                            outletId = session.activeOutlet?.outletId.orEmpty(),
+                            onOpenTableInPos = { table ->
+                                sharedPosViewModel.selectTable(table)
+                                navigateTo(AppDestination.POS)
+                            }
+                        )
+                    }
+                    composable(AppDestination.KDS.route) {
+                        KdsScreen(
+                            orgId = session.user.orgId,
+                            outletId = session.activeOutlet?.outletId.orEmpty(),
+                            config = config
+                        )
+                    }
+                    composable(AppDestination.BILLING.route) {
+                        BillingScreen(
+                            orgId = session.user.orgId,
+                            outletId = session.activeOutlet?.outletId.orEmpty(),
+                            operator = session.operator,
+                            config = config
+                        )
+                    }
+                    composable(AppDestination.WAITLIST.route) {
+                        WaitlistAndReservationsScreen(
+                            orgId = session.user.orgId,
+                            outletId = session.activeOutlet?.outletId.orEmpty(),
+                            initialTab = 0
+                        )
+                    }
+                    composable(AppDestination.RESERVATIONS.route) {
+                        WaitlistAndReservationsScreen(
+                            orgId = session.user.orgId,
+                            outletId = session.activeOutlet?.outletId.orEmpty(),
+                            initialTab = 1
+                        )
+                    }
+                    composable(AppDestination.REPORTS.route) {
+                        ReportsScreen(
+                            orgId = session.user.orgId,
+                            outletId = session.activeOutlet?.outletId.orEmpty(),
+                            config = config
+                        )
+                    }
+                    composable(AppDestination.CUSTOMERS.route) {
+                        CustomersScreen(
+                            orgId = session.user.orgId,
+                            outletId = session.activeOutlet?.outletId.orEmpty(),
+                            config = config
+                        )
+                    }
+                    composable(AppDestination.SHIFTS.route) {
+                        StaffAndShiftsScreen(
+                            orgId = session.user.orgId,
+                            outletId = session.activeOutlet?.outletId.orEmpty(),
+                            operator = session.operator,
+                            config = config,
+                            initialTab = 0
+                        )
+                    }
+                    composable(AppDestination.ATTENDANCE.route) {
+                        StaffAndShiftsScreen(
+                            orgId = session.user.orgId,
+                            outletId = session.activeOutlet?.outletId.orEmpty(),
+                            operator = session.operator,
+                            config = config,
+                            initialTab = 1
+                        )
+                    }
+                    composable(AppDestination.SETTINGS.route) {
+                        SettingsScreen(
+                            orgId = session.user.orgId,
+                            outletId = session.activeOutlet?.outletId.orEmpty(),
+                            operator = session.operator,
+                            config = config,
+                            themeMode = themeMode,
+                            onSetThemeMode = onSetThemeMode,
+                            onOpenDigitalMenuBoard = { navigateTo(AppDestination.DIGITAL_MENU) },
+                            onSignOut = onSignOut
+                        )
+                    }
+                    composable(AppDestination.DIGITAL_MENU.route) {
+                        DigitalMenuBoardScreen(
+                            orgId = session.user.orgId,
+                            outletId = session.activeOutlet?.outletId.orEmpty(),
+                            config = config
+                        )
+                    }
+                    composable(AppDestination.CFD.route) {
+                        CfdScreen(
+                            orgId = session.user.orgId,
+                            outletId = session.activeOutlet?.outletId.orEmpty(),
+                            config = config
+                        )
+                    }
+                    AppDestination.entries
+                        .filter { it.isSuperAdminOnly }
+                        .forEach { dest ->
+                            composable(dest.route) {
+                                SuperAdminHostScreen(
+                                    destination = dest,
+                                    orgId = session.user.orgId,
+                                    activeOutletId = session.activeOutlet?.outletId,
+                                    config = config
+                                )
+                            }
+                        }
+                }
+            }
+        }
+    }
+
+    if (showMoreSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showMoreSheet = false },
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "All Modules",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    TextButton(
+                        onClick = {
+                            showMoreSheet = false
+                            onSignOut()
+                        }
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.Logout,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Sign Out", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 104.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.heightIn(max = 420.dp)
+                ) {
+                    items(moreModules, key = { it.route }) { dest ->
+                        val selected = currentRoute == dest.route
+                        Surface(
+                            onClick = {
+                                showMoreSheet = false
+                                navigateTo(dest)
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                            }
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = dest.icon,
+                                    contentDescription = dest.label,
+                                    tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = dest.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

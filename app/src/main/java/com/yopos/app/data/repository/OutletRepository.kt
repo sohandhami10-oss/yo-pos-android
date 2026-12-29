@@ -1,0 +1,67 @@
+package com.yopos.app.data.repository
+
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.gson.Gson
+import com.yopos.app.data.local.dao.CoreDao
+import com.yopos.app.data.local.entities.OutletConfigEntity
+import com.yopos.app.data.remote.FirebasePaths
+import com.yopos.app.domain.model.OutletConfig
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+import javax.inject.Singleton
+
+interface OutletRepository {
+    fun observeOutletConfig(orgId: String, outletId: String, fallbackName: String): Flow<OutletConfig>
+}
+
+@Singleton
+class OutletRepositoryImpl @Inject constructor(
+    private val firestore: FirebaseFirestore,
+    private val coreDao: CoreDao
+) : OutletRepository {
+
+    private val gson = Gson()
+
+    override fun observeOutletConfig(
+        orgId: String,
+        outletId: String,
+        fallbackName: String
+    ): Flow<OutletConfig> = callbackFlow {
+        val docRef = firestore.collection(
+            FirebasePaths.outletCollection(orgId, outletId, FirebasePaths.COL_SETTINGS)
+        ).document(FirebasePaths.DOC_CONFIG)
+
+        val reg = docRef.addSnapshotListener { snap, err ->
+            if (err != null) {
+                trySend(OutletConfig(resName = fallbackName.ifBlank { "YO POS" }))
+                return@addSnapshotListener
+            }
+            val data = snap?.data
+            val cfg = if (data != null) {
+                val json = gson.toJson(data)
+                runCatching { gson.fromJson(json, OutletConfig::class.java) }
+                    .getOrElse { OutletConfig(resName = fallbackName.ifBlank { "YO POS" }) }
+            } else {
+                OutletConfig(resName = fallbackName.ifBlank { "YO POS" })
+            }
+            val merged = cfg.copy(
+                resName = cfg.resName.ifBlank { fallbackName.ifBlank { "YO POS" } }
+            )
+            trySend(merged)
+            launch {
+                coreDao.upsertOutletConfig(
+                    OutletConfigEntity(
+                        outletId = outletId,
+                        orgId = orgId,
+                        configJson = gson.toJson(merged)
+                    )
+                )
+            }
+        }
+
+        awaitClose { reg.remove() }
+    }
+}
