@@ -26,7 +26,7 @@ data class SavedPrinterConfig(
     val port: Int = 9100,
     val paperWidth: String = "80mm", // 58mm or 80mm
     val autoPrintBill: Boolean = false,
-    val autoPrintKot: Boolean = false
+    val autoPrintKot: Boolean = true
 ) {
     val isConfigured: Boolean
         get() = address.isNotBlank()
@@ -75,7 +75,7 @@ class SessionPreferences @Inject constructor(
             port = prefs[Keys.PRINTER_PORT] ?: 9100,
             paperWidth = prefs[Keys.PRINTER_PAPER_WIDTH] ?: "80mm",
             autoPrintBill = prefs[Keys.AUTO_PRINT_BILL] ?: false,
-            autoPrintKot = prefs[Keys.AUTO_PRINT_KOT] ?: false
+            autoPrintKot = prefs[Keys.AUTO_PRINT_KOT] ?: true
         )
     }
 

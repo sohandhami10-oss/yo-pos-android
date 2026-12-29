@@ -2,10 +2,12 @@ package com.yopos.app.presentation.kds
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.yopos.app.data.local.SessionPreferences
 import com.yopos.app.data.repository.OperationsRepository
 import com.yopos.app.domain.model.KotStatus
 import com.yopos.app.domain.model.KotTicket
 import com.yopos.app.domain.model.OutletConfig
+import com.yopos.app.util.EscPosPrinterManager
 import com.yopos.app.util.VoiceAnnouncer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -35,7 +37,9 @@ data class KdsUiState(
 @HiltViewModel
 class KdsViewModel @Inject constructor(
     private val opsRepo: OperationsRepository,
-    private val voiceAnnouncer: VoiceAnnouncer
+    private val voiceAnnouncer: VoiceAnnouncer,
+    private val printerManager: EscPosPrinterManager,
+    private val sessionPreferences: SessionPreferences
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(KdsUiState())
@@ -107,6 +111,22 @@ class KdsViewModel @Inject constructor(
                 }
             }.onFailure { err ->
                 _uiState.update { it.copy(message = err.message ?: "Update failed") }
+            }
+        }
+    }
+
+    fun printKot(ticket: KotTicket) {
+        viewModelScope.launch {
+            val printer = sessionPreferences.savedPrinterFlow.first()
+            if (!printer.isConfigured) {
+                _uiState.update { it.copy(message = "Configure a thermal printer in Settings first") }
+                return@launch
+            }
+            val res = printerManager.printKot(printer, ticket, currentConfig)
+            res.onSuccess {
+                _uiState.update { it.copy(message = "KOT ${ticket.id} printed") }
+            }.onFailure { err ->
+                _uiState.update { it.copy(message = err.message ?: "KOT print failed") }
             }
         }
     }

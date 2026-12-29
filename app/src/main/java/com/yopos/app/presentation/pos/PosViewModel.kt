@@ -2,11 +2,14 @@ package com.yopos.app.presentation.pos
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.yopos.app.data.local.SessionPreferences
+import com.yopos.app.data.repository.OperationsRepository
 import com.yopos.app.data.repository.OutboxSyncManager
 import com.yopos.app.data.repository.PosRepository
 import com.yopos.app.domain.model.*
 import com.yopos.app.domain.usecase.BusinessRules
 import com.yopos.app.domain.usecase.OrderTotals
+import com.yopos.app.util.EscPosPrinterManager
 import com.yopos.app.util.NetworkMonitor
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -53,8 +56,11 @@ data class PosUiState(
 @HiltViewModel
 class PosViewModel @Inject constructor(
     private val posRepository: PosRepository,
+    private val operationsRepository: OperationsRepository,
     private val outboxSyncManager: OutboxSyncManager,
-    private val networkMonitor: NetworkMonitor
+    private val networkMonitor: NetworkMonitor,
+    private val printerManager: EscPosPrinterManager,
+    private val sessionPreferences: SessionPreferences
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PosUiState())
@@ -91,6 +97,7 @@ class PosViewModel @Inject constructor(
         currentOrgId = orgId
         currentOutletId = outletId
         posRepository.startSync(orgId, outletId, operator.uid)
+        operationsRepository.startSync(orgId, outletId)
 
         syncJob?.cancel()
         syncJob = viewModelScope.launch {
@@ -406,15 +413,29 @@ class PosViewModel @Inject constructor(
                 operator = currentOperator,
                 isOnline = networkMonitor.isOnline()
             )
-            res.onSuccess { kotId ->
+            res.onSuccess { kotTicket ->
                 val updatedItems = order.items.map {
                     if (it.isNew) it.copy(isNew = false, kotStatus = "SENT") else it
+                }
+                val savedPrinter = sessionPreferences.savedPrinterFlow.first()
+                var printNote = ""
+                if (savedPrinter.isConfigured && savedPrinter.autoPrintKot) {
+                    val printRes = printerManager.printKot(savedPrinter, kotTicket, currentConfig)
+                    printNote = if (printRes.isSuccess) {
+                        " & printed"
+                    } else {
+                        " (Print failed: ${printRes.exceptionOrNull()?.message ?: "printer error"})"
+                    }
                 }
                 _uiState.update {
                     it.copy(
                         isSendingKot = false,
                         activeOrder = order.copy(status = OrderState.SENT_TO_KITCHEN, items = updatedItems),
-                        toastMessage = if (networkMonitor.isOnline()) "KOT $kotId sent to Kitchen" else "Offline: KOT $kotId queued in Outbox"
+                        toastMessage = if (networkMonitor.isOnline()) {
+                            "KOT ${kotTicket.id} sent to Kitchen$printNote"
+                        } else {
+                            "Offline: KOT ${kotTicket.id} queued in Outbox$printNote"
+                        }
                     )
                 }
                 recalculate()
@@ -434,17 +455,47 @@ class PosViewModel @Inject constructor(
             showToast("Cart is empty")
             return
         }
-        if (order.items.any { it.isNew } && order.channel == OrderChannel.DINE_IN) {
-            showToast("Send pending KOT items first")
-            return
-        }
         val table = state.tables.firstOrNull { it.name == order.table }
         viewModelScope.launch {
             _uiState.update { it.copy(isGeneratingBill = true) }
+            var orderForBill = order
+            var kotNote = ""
+            if (orderForBill.items.any { it.isNew }) {
+                val kotRes = posRepository.sendKot(
+                    orgId = currentOrgId,
+                    outletId = currentOutletId,
+                    order = orderForBill,
+                    table = table,
+                    config = currentConfig,
+                    operator = currentOperator,
+                    isOnline = networkMonitor.isOnline()
+                )
+                val kotTicket = kotRes.getOrElse { err ->
+                    _uiState.update {
+                        it.copy(isGeneratingBill = false, toastMessage = err.message ?: "Failed to send KOT")
+                    }
+                    return@launch
+                }
+                orderForBill = orderForBill.copy(
+                    status = OrderState.SENT_TO_KITCHEN,
+                    items = orderForBill.items.map { item ->
+                        if (item.isNew) item.copy(isNew = false, kotStatus = "SENT") else item
+                    }
+                )
+                val savedPrinter = sessionPreferences.savedPrinterFlow.first()
+                if (savedPrinter.isConfigured && savedPrinter.autoPrintKot) {
+                    val printRes = printerManager.printKot(savedPrinter, kotTicket, currentConfig)
+                    kotNote = if (printRes.isSuccess) {
+                        " • KOT printed"
+                    } else {
+                        " • KOT print failed"
+                    }
+                }
+            }
             val res = posRepository.generateBill(
                 orgId = currentOrgId,
                 outletId = currentOutletId,
-                order = order,
+                order = orderForBill,
                 totals = state.totals,
                 table = table,
                 config = currentConfig,
@@ -457,9 +508,9 @@ class PosViewModel @Inject constructor(
                         isGeneratingBill = false,
                         activeOrder = Order(outletId = currentOutletId, channel = OrderChannel.DINE_IN),
                         toastMessage = if (networkMonitor.isOnline()) {
-                            "Bill ${inv.invoiceNumber} generated"
+                            "Bill ${inv.invoiceNumber} generated$kotNote"
                         } else {
-                            "Offline: Bill queued in Outbox"
+                            "Offline: Bill queued in Outbox$kotNote"
                         }
                     )
                 }

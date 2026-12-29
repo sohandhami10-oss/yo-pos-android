@@ -47,7 +47,7 @@ interface PosRepository {
         config: OutletConfig,
         operator: OperatorContext,
         isOnline: Boolean
-    ): Result<String>
+    ): Result<KotTicket>
 
     suspend fun generateBill(
         orgId: String,
@@ -637,12 +637,13 @@ class PosRepositoryImpl @Inject constructor(
         config: OutletConfig,
         operator: OperatorContext,
         isOnline: Boolean
-    ): Result<String> = runCatching {
+    ): Result<KotTicket> = runCatching {
         val newItems = order.items.filter { it.isNew }
         require(newItems.isNotEmpty()) { "No un-fired items to send" }
         val tableName = order.table ?: error("Assign a table or channel first")
         val orderId = order.id.ifBlank { "ORD-${System.currentTimeMillis()}" }
         val kotId = "KOT-${System.currentTimeMillis().toString().takeLast(5)}"
+        val nowMs = System.currentTimeMillis()
 
         val firedItems = newItems.map { it.copy(isNew = false, kotStatus = "SENT") }
         val updatedItems = order.items.map {
@@ -668,7 +669,7 @@ class PosRepositoryImpl @Inject constructor(
                 customerId = order.customerId,
                 customerName = order.customerName,
                 customerPhone = order.customerPhone,
-                updatedAtMs = System.currentTimeMillis()
+                updatedAtMs = nowMs
             )
         )
         posDao.upsertKotTicket(
@@ -682,12 +683,12 @@ class PosRepositoryImpl @Inject constructor(
                 status = "NEW",
                 orderState = OrderState.SENT_TO_KITCHEN.key,
                 createdBy = operator.email,
-                timestampMs = System.currentTimeMillis(),
-                updatedAtMs = System.currentTimeMillis()
+                timestampMs = nowMs,
+                updatedAtMs = nowMs
             )
         )
         if (table != null && order.channel == OrderChannel.DINE_IN) {
-            posDao.updateTableStatus(table.id, "OCCUPIED", false, table.occupiedSinceMs ?: System.currentTimeMillis())
+            posDao.updateTableStatus(table.id, "OCCUPIED", false, table.occupiedSinceMs ?: nowMs)
         }
 
         val kotItemsPayload = firedItems.map {
@@ -766,7 +767,19 @@ class PosRepositoryImpl @Inject constructor(
             }
             batch.commit().await()
         }
-        kotId
+        KotTicket(
+            id = kotId,
+            outletId = outletId,
+            orderId = orderId,
+            table = tableName,
+            channel = order.channel,
+            items = firedItems,
+            status = KotStatus.NEW,
+            orderState = OrderState.SENT_TO_KITCHEN,
+            createdBy = operator.email,
+            timestampMs = nowMs,
+            updatedAtMs = nowMs
+        )
     }
 
     override suspend fun generateBill(

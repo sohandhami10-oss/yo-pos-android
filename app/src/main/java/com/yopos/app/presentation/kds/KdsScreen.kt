@@ -302,8 +302,17 @@ fun KdsScreen(
                                     // Action Buttons
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        OutlinedIconButton(
+                                            onClick = { viewModel.printKot(ticket) }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Print,
+                                                contentDescription = "Print KOT"
+                                            )
+                                        }
                                         if (ticket.status == KotStatus.NEW) {
                                             OutlinedButton(
                                                 onClick = { viewModel.advanceStatus(ticket, KotStatus.PREPARING) },

@@ -221,8 +221,10 @@ class EscPosPrinterManager @Inject constructor(
             cmd(0x1B, 0x40) // Init
             cmd(0x1B, 0x61, 0x01) // Center
             if (logoBmp != null) {
-                out.write(bitmapToEscPosRaster(logoBmp, if (is58mm) 220 else 300))
-                text("")
+                out.write(bitmapToEscPosRaster(logoBmp, if (is58mm) 168 else 224, 88))
+                out.write(0x0A)
+                cmd(0x1B, 0x40)
+                cmd(0x1B, 0x61, 0x01)
             }
             cmd(0x1B, 0x45, 0x01, 0x1D, 0x21, 0x11)
             text(config.resName.ifBlank { "YO POS" })
@@ -301,8 +303,17 @@ class EscPosPrinterManager @Inject constructor(
             socket = device.createRfcommSocketToServiceRecord(sppUuid)
             adapter.cancelDiscovery()
             socket.connect()
-            socket.outputStream.write(data)
-            socket.outputStream.flush()
+            val out = socket.outputStream
+            val chunkSize = 256
+            var offset = 0
+            while (offset < data.size) {
+                val len = minOf(chunkSize, data.size - offset)
+                out.write(data, offset, len)
+                out.flush()
+                offset += len
+                if (offset < data.size) Thread.sleep(15)
+            }
+            Thread.sleep(150)
         } finally {
             runCatching { socket?.close() }
         }
@@ -319,10 +330,14 @@ class EscPosPrinterManager @Inject constructor(
     /**
      * Converts a Bitmap into ESC/POS GS v 0 monochrome raster command bytes.
      */
-    private fun bitmapToEscPosRaster(src: Bitmap, maxWidthPx: Int): ByteArray {
-        val scale = (maxWidthPx.toFloat() / src.width.coerceAtLeast(1)).coerceAtMost(1f)
+    private fun bitmapToEscPosRaster(src: Bitmap, maxWidthPx: Int, maxHeightPx: Int = 96): ByteArray {
+        val scale = minOf(
+            maxWidthPx.toFloat() / src.width.coerceAtLeast(1),
+            maxHeightPx.toFloat() / src.height.coerceAtLeast(1),
+            1f
+        )
         val rawW = (src.width * scale).toInt().coerceAtLeast(8)
-        val width = (rawW / 8) * 8 // multiple of 8
+        val width = ((rawW / 8) * 8).coerceAtLeast(8) // multiple of 8
         val height = (src.height * (width.toFloat() / src.width.coerceAtLeast(1))).toInt().coerceAtLeast(8)
 
         val scaled = Bitmap.createScaledBitmap(src, width, height, true)
@@ -380,8 +395,10 @@ class EscPosPrinterManager @Inject constructor(
         cmd(0x1B, 0x61, 0x01) // Center
 
         if (logoBmp != null) {
-            out.write(bitmapToEscPosRaster(logoBmp, if (is58mm) 220 else 300))
-            text("")
+            out.write(bitmapToEscPosRaster(logoBmp, if (is58mm) 168 else 224, 88))
+            out.write(0x0A)
+            cmd(0x1B, 0x40) // Reset state cleanly after raster graphics
+            cmd(0x1B, 0x61, 0x01) // Re-center
         }
 
         cmd(0x1B, 0x45, 0x01, 0x1D, 0x21, 0x11)
