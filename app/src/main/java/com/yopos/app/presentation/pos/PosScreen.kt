@@ -1,5 +1,11 @@
 package com.yopos.app.presentation.pos
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -23,7 +29,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -381,14 +389,18 @@ fun PosScreen(
                 }
 
                 // Floating Bottom Cart Bar (Phone mode, matching reference UI: "2 Items | ₹ 260" + "View Cart ->")
-                if (!isTablet && totalItemCount > 0) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !isTablet && totalItemCount > 0,
+                    enter = slideInVertically(tween(240)) { it } + fadeIn(tween(220)),
+                    exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(180)),
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                ) {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = Color(0xFF1F163D),
                         border = BorderStroke(1.dp, YoPurple.copy(alpha = 0.55f)),
-                        shadowElevation = 10.dp,
+                        shadowElevation = 12.dp,
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .padding(horizontal = 14.dp, vertical = 12.dp)
                     ) {

@@ -18,6 +18,9 @@
         android:name="android.permission.BLUETOOTH_SCAN"
         android:usesPermissionFlags="neverForLocation"
         tools:targetApi="s" />
+    <uses-permission
+        android:name="android.permission.ACCESS_FINE_LOCATION"
+        android:maxSdkVersion="30" />
 
     <!-- Universal device compatibility (phones, tablets, POS terminals) -->
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />

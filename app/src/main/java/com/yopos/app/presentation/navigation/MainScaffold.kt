@@ -1,5 +1,9 @@
 package com.yopos.app.presentation.navigation
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -269,7 +273,14 @@ fun MainScaffold(
             Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                 NavHost(
                     navController = navController,
-                    startDestination = startRoute
+                    startDestination = startRoute,
+                    enterTransition = {
+                        fadeIn(animationSpec = tween(220)) +
+                            slideInHorizontally(animationSpec = tween(220)) { it / 18 }
+                    },
+                    exitTransition = { fadeOut(animationSpec = tween(160)) },
+                    popEnterTransition = { fadeIn(animationSpec = tween(220)) },
+                    popExitTransition = { fadeOut(animationSpec = tween(160)) }
                 ) {
                     composable(AppDestination.DASHBOARD.route) {
                         DashboardScreen(

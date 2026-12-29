@@ -19,7 +19,11 @@ import javax.inject.Inject
 data class SettingsUiState(
     val menuItems: List<MenuItem> = emptyList(),
     val pairedPrinters: List<PairedPrinterDevice> = emptyList(),
+    val discoveredPrinters: List<PairedPrinterDevice> = emptyList(),
     val usbPrinters: List<PairedPrinterDevice> = emptyList(),
+    val isBluetoothEnabled: Boolean = false,
+    val isScanningBt: Boolean = false,
+    val connectingAddress: String? = null,
     val savedPrinter: SavedPrinterConfig = SavedPrinterConfig(),
     val appLanguage: String = "en",
     val isBusy: Boolean = false,
@@ -40,6 +44,7 @@ class SettingsViewModel @Inject constructor(
     private var currentOrgId = "default_org"
     private var currentOutletId = ""
     private var observeJob: Job? = null
+    private var scanJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -70,9 +75,71 @@ class SettingsViewModel @Inject constructor(
     fun refreshPrinters() {
         _uiState.update {
             it.copy(
+                isBluetoothEnabled = printerManager.isBluetoothEnabled(),
                 pairedPrinters = printerManager.getPairedPrinters(),
                 usbPrinters = printerManager.getUsbPrinters()
             )
+        }
+    }
+
+    fun startBluetoothScan() {
+        scanJob?.cancel()
+        refreshPrinters()
+        if (!printerManager.isBluetoothEnabled()) {
+            _uiState.update { it.copy(message = "Please enable Bluetooth to scan nearby printers") }
+            return
+        }
+        _uiState.update { it.copy(isScanningBt = true, discoveredPrinters = emptyList()) }
+        scanJob = viewModelScope.launch {
+            printerManager.scanNearbyBluetoothPrinters()
+                .onCompletion {
+                    _uiState.update { it.copy(isScanningBt = false) }
+                    refreshPrinters()
+                }
+                .collect { found ->
+                    val pairedAddrs = _uiState.value.pairedPrinters.map { it.address }.toSet()
+                    _uiState.update {
+                        it.copy(discoveredPrinters = found.filter { d -> !pairedAddrs.contains(d.address) })
+                    }
+                }
+        }
+    }
+
+    fun stopBluetoothScan() {
+        scanJob?.cancel()
+        scanJob = null
+        _uiState.update { it.copy(isScanningBt = false) }
+    }
+
+    fun connectAndSaveBluetoothPrinter(
+        device: PairedPrinterDevice,
+        paperWidth: String,
+        autoBill: Boolean,
+        autoKot: Boolean
+    ) {
+        stopBluetoothScan()
+        viewModelScope.launch {
+            _uiState.update { it.copy(connectingAddress = device.address) }
+            val res = printerManager.pairAndTestBluetooth(device.address)
+            val cfg = SavedPrinterConfig(
+                mode = "BLUETOOTH",
+                name = device.name,
+                address = device.address,
+                paperWidth = paperWidth,
+                autoPrintBill = autoBill,
+                autoPrintKot = autoKot
+            )
+            prefs.savePrinterConfig(cfg)
+            refreshPrinters()
+            _uiState.update {
+                it.copy(
+                    connectingAddress = null,
+                    message = res.fold(
+                        onSuccess = { "Connected & saved ${device.name}" },
+                        onFailure = { e -> "Saved ${device.name} (Connect check: ${e.message})" }
+                    )
+                )
+            }
         }
     }
 

@@ -1,7 +1,13 @@
 package com.yopos.app.presentation.settings
 
+import android.Manifest
+import android.bluetooth.BluetoothAdapter
 import android.content.Intent
-import android.provider.Settings
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -60,7 +66,38 @@ fun SettingsScreen(
 
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    val context = LocalContext.current
+
+    val btEnableLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        viewModel.refreshPrinters()
+        if (it.resultCode == android.app.Activity.RESULT_OK) {
+            viewModel.startBluetoothScan()
+        }
+    }
+
+    val btPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { perms ->
+        val granted = perms.values.any { it }
+        if (granted) {
+            viewModel.refreshPrinters()
+            if (!state.isBluetoothEnabled) {
+                btEnableLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+            } else {
+                viewModel.startBluetoothScan()
+            }
+        }
+    }
+
+    fun requestInAppBtScan() {
+        val needed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+        } else {
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+        btPermissionLauncher.launch(needed)
+    }
 
     LaunchedEffect(state.message) {
         val msg = state.message ?: return@LaunchedEffect
@@ -483,49 +520,55 @@ fun SettingsScreen(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
                 if (tab == 0) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateContentSize(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("Paired Bluetooth Devices", fontWeight = FontWeight.Bold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            TextButton(onClick = { viewModel.refreshPrinters() }) { Text("Refresh") }
-                            FilledTonalButton(onClick = {
-                                context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-                            }) {
-                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Pair New")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Bluetooth Printers", fontWeight = FontWeight.Bold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (state.isScanningBt) {
+                                    OutlinedButton(onClick = viewModel::stopBluetoothScan) {
+                                        Text("Stop")
+                                    }
+                                } else {
+                                    Button(
+                                        onClick = { requestInAppBtScan() },
+                                        colors = ButtonDefaults.buttonColors(containerColor = YoPurple)
+                                    ) {
+                                        Icon(Icons.Rounded.BluetoothSearching, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Scan Nearby", color = Color.White, fontWeight = FontWeight.Bold)
+                                    }
+                                }
                             }
                         }
-                    }
 
-                    if (state.pairedPrinters.isEmpty()) {
-                        Text(
-                            "No paired Bluetooth printers found. Tap 'Pair New' to pair your thermal printer in Android Bluetooth Settings, then tap Refresh.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        state.pairedPrinters.forEach { dev ->
-                            val isSelected = cur.mode == "BLUETOOTH" && cur.address == dev.address
+                        AnimatedVisibility(visible = state.isScanningBt) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                LinearProgressIndicator(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = YoPurpleLight
+                                )
+                                Text(
+                                    "Scanning nearby Bluetooth thermal printers...",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = YoPurpleLight
+                                )
+                            }
+                        }
+
+                        if (!state.isBluetoothEnabled) {
                             Surface(
-                                onClick = {
-                                    viewModel.savePrinterConfig(
-                                        SavedPrinterConfig(
-                                            mode = "BLUETOOTH",
-                                            name = dev.name,
-                                            address = dev.address,
-                                            paperWidth = paperWidth,
-                                            autoPrintBill = autoBill,
-                                            autoPrintKot = autoKot
-                                        )
-                                    )
-                                },
+                                onClick = { requestInAppBtScan() },
                                 shape = RoundedCornerShape(12.dp),
-                                color = if (isSelected) YoPurple.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
-                                border = if (isSelected) BorderStroke(1.5.dp, YoPurple) else null,
+                                color = YoWarning.copy(alpha = 0.14f),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -533,17 +576,91 @@ fun SettingsScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column {
-                                        Text(dev.name, fontWeight = FontWeight.Bold)
-                                        Text(dev.address, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    Text(
-                                        if (isSelected) "DEFAULT ✓" else "Select",
-                                        color = if (isSelected) YoPurpleLight else MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    Text("Bluetooth is OFF — Tap to enable & scan", color = YoWarning, fontWeight = FontWeight.Bold)
+                                    Icon(Icons.Rounded.BluetoothDisabled, contentDescription = null, tint = YoWarning)
                                 }
                             }
+                        }
+
+                        if (state.pairedPrinters.isNotEmpty()) {
+                            Text("Paired Devices", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            state.pairedPrinters.forEach { dev ->
+                                val isSelected = cur.mode == "BLUETOOTH" && cur.address == dev.address
+                                val isConnecting = state.connectingAddress == dev.address
+                                Surface(
+                                    onClick = {
+                                        viewModel.connectAndSaveBluetoothPrinter(dev, paperWidth, autoBill, autoKot)
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (isSelected) YoPurple.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
+                                    border = if (isSelected) BorderStroke(1.5.dp, YoPurple) else null,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            Icon(Icons.Rounded.Print, contentDescription = null, tint = if (isSelected) YoPurpleLight else MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Column {
+                                                Text(dev.name, fontWeight = FontWeight.Bold)
+                                                Text(dev.address, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
+                                        if (isConnecting) {
+                                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                        } else {
+                                            Text(
+                                                if (isSelected) "CONNECTED ✓" else "Connect",
+                                                color = if (isSelected) YoEmerald else YoPurpleLight,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (state.discoveredPrinters.isNotEmpty()) {
+                            Text("Nearby Unpaired Devices", style = MaterialTheme.typography.labelLarge, color = YoEmerald)
+                            state.discoveredPrinters.forEach { dev ->
+                                val isConnecting = state.connectingAddress == dev.address
+                                Surface(
+                                    onClick = {
+                                        viewModel.connectAndSaveBluetoothPrinter(dev, paperWidth, autoBill, autoKot)
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    border = BorderStroke(1.dp, YoEmerald.copy(alpha = 0.4f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            Icon(Icons.Rounded.Bluetooth, contentDescription = null, tint = YoEmerald)
+                                            Column {
+                                                Text(dev.name, fontWeight = FontWeight.Bold)
+                                                Text(dev.address, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
+                                        if (isConnecting) {
+                                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                        } else {
+                                            Text("Pair & Connect", color = YoEmerald, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (!state.isScanningBt && state.pairedPrinters.isEmpty() && state.isBluetoothEnabled) {
+                            Text(
+                                "Tap 'Scan Nearby' to discover nearby Bluetooth thermal printers directly inside the app.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 } else if (tab == 1) {

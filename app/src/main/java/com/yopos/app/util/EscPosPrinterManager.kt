@@ -6,8 +6,10 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -15,6 +17,7 @@ import android.graphics.Color
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
+import android.os.Build
 import com.yopos.app.data.local.SavedPrinterConfig
 import com.yopos.app.domain.model.Invoice
 import com.yopos.app.domain.model.KotTicket
@@ -22,6 +25,9 @@ import com.yopos.app.domain.model.OutletConfig
 import com.yopos.app.domain.usecase.BusinessRules
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.net.InetSocketAddress
@@ -49,6 +55,8 @@ class EscPosPrinterManager @Inject constructor(
         context.getSystemService(Context.USB_SERVICE) as? UsbManager
     }
 
+    fun isBluetoothEnabled(): Boolean = bluetoothAdapter?.isEnabled == true
+
     @SuppressLint("MissingPermission")
     fun getPairedPrinters(): List<PairedPrinterDevice> {
         val adapter = bluetoothAdapter ?: return emptyList()
@@ -58,6 +66,83 @@ class EscPosPrinterManager @Inject constructor(
                 PairedPrinterDevice(name = it.name ?: "Bluetooth Printer", address = it.address)
             }.orEmpty()
         }.getOrDefault(emptyList())
+    }
+
+    @SuppressLint("MissingPermission")
+    fun scanNearbyBluetoothPrinters(): Flow<List<PairedPrinterDevice>> = callbackFlow {
+        val adapter = bluetoothAdapter
+        if (adapter == null || !adapter.isEnabled) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
+        }
+
+        val foundMap = linkedMapOf<String, PairedPrinterDevice>()
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    BluetoothDevice.ACTION_FOUND -> {
+                        val device: BluetoothDevice? =
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                            } else {
+                                @Suppress("DEPRECATION")
+                                intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                            }
+                        if (device != null) {
+                            val addr = device.address ?: return
+                            val name = runCatching { device.name }.getOrNull()?.takeIf { it.isNotBlank() }
+                                ?: "Bluetooth Device"
+                            foundMap[addr] = PairedPrinterDevice(name = name, address = addr)
+                            trySend(foundMap.values.toList())
+                        }
+                    }
+                    BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
+                        close()
+                    }
+                }
+            }
+        }
+
+        val filter = IntentFilter().apply {
+            addAction(BluetoothDevice.ACTION_FOUND)
+            addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            context.registerReceiver(receiver, filter)
+        }
+
+        runCatching {
+            if (adapter.isDiscovering) adapter.cancelDiscovery()
+            adapter.startDiscovery()
+        }
+
+        awaitClose {
+            runCatching { adapter.cancelDiscovery() }
+            runCatching { context.unregisterReceiver(receiver) }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    suspend fun pairAndTestBluetooth(address: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val adapter = bluetoothAdapter ?: error("Bluetooth unavailable")
+            require(adapter.isEnabled) { "Turn on Bluetooth first" }
+            val device = adapter.getRemoteDevice(address)
+            if (device.bondState == BluetoothDevice.BOND_NONE) {
+                device.createBond()
+            }
+            var socket: BluetoothSocket? = null
+            try {
+                socket = device.createRfcommSocketToServiceRecord(sppUuid)
+                adapter.cancelDiscovery()
+                socket.connect()
+            } finally {
+                runCatching { socket?.close() }
+            }
+        }
     }
 
     fun getUsbPrinters(): List<PairedPrinterDevice> {
