@@ -671,8 +671,11 @@ fun DashboardScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
+                            val timeLabel = staff.checkInMs?.let {
+                                SimpleDateFormat("hh:mm a", Locale.US).format(Date(it))
+                            } ?: staff.date
                             Text(
-                                text = staff.checkInTime.ifBlank { staff.date },
+                                text = timeLabel,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

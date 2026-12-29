@@ -113,7 +113,7 @@ class DashboardViewModel @Inject constructor(
                 val menuItems = values[5] as List<MenuItem>
 
                 itemCategoryLookup = menuItems.associate { it.name to it.category.ifBlank { "Menu" } }
-                val lowStock = menuItems.count { it.trackStock && it.stockQty <= it.lowStockThreshold }
+                val lowStock = menuItems.count { it.trackStock && it.stockQty <= (it.lowStockAt ?: 5.0) }
 
                 val openInvoices = invoices.filter {
                     it.status == BillStatus.UNPAID || it.status == BillStatus.PARTIALLY_PAID || it.status == BillStatus.PENDING
