@@ -1,13 +1,17 @@
 package com.yopos.app.presentation.settings
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
@@ -17,23 +21,26 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import com.yopos.app.data.local.SavedPrinterConfig
 import com.yopos.app.domain.model.MenuItem
 import com.yopos.app.domain.model.OperatorContext
 import com.yopos.app.domain.model.OutletConfig
 import com.yopos.app.domain.model.ThemeModeOption
 import com.yopos.app.domain.usecase.BusinessRules
-import com.yopos.app.presentation.common.theme.YoCrimson
-import com.yopos.app.presentation.common.theme.YoEmerald
-import com.yopos.app.presentation.common.theme.YoPurple
-import com.yopos.app.presentation.common.theme.YoPurpleLight
+import com.yopos.app.presentation.common.theme.*
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     orgId: String,
@@ -52,6 +59,7 @@ fun SettingsScreen(
 
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
 
     LaunchedEffect(state.message) {
         val msg = state.message ?: return@LaunchedEffect
@@ -61,10 +69,16 @@ fun SettingsScreen(
 
     var showOutletDialog by remember { mutableStateOf(false) }
     var showTaxDialog by remember { mutableStateOf(false) }
-    var showPrinterDialog by remember { mutableStateOf(false) }
+    var showPrinterSheet by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
     var showMenuMgrDialog by remember { mutableStateOf(false) }
     var showCfdDialog by remember { mutableStateOf(false) }
+
+    val printerSummary = if (state.savedPrinter.isConfigured) {
+        "${state.savedPrinter.name.ifBlank { state.savedPrinter.address }} (${state.savedPrinter.mode} • ${state.savedPrinter.paperWidth})"
+    } else {
+        "Not configured • Tap to add Bluetooth / Wi-Fi printer"
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -77,23 +91,26 @@ fun SettingsScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Operator Profile Card (matching reference Settings UI)
+            // Operator Profile Gradient Card
             item {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.fillMaxWidth()
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(
+                            Brush.horizontalGradient(listOf(YoPurpleDeep, YoPurple, Color(0xFF3B1B7A)))
+                        )
+                        .padding(18.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(52.dp)
+                                .size(54.dp)
                                 .clip(CircleShape)
-                                .background(YoPurple),
+                                .background(Color.White.copy(alpha = 0.2f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -103,70 +120,153 @@ fun SettingsScreen(
                                 color = Color.White
                             )
                         }
-                        Column {
-                            Text(operator.displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
-                            Text(operator.role.displayName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = operator.displayName,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "${operator.role.displayName} • ${config.resName}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.85f)
+                            )
                         }
                     }
                 }
             }
 
+            item { SectionLabel("OUTLET & BRANDING") }
             item {
-                SettingsRowItem(Icons.Rounded.Store, "Outlet & UPI Settings", config.resName) { showOutletDialog = true }
+                SettingsRowItem(
+                    icon = Icons.Rounded.Store,
+                    accent = YoPurpleLight,
+                    title = "Outlet, Bill Logo & UPI",
+                    subtitle = if (config.logoUrl.isNotBlank()) "${config.resName} • Logo configured" else config.resName
+                ) { showOutletDialog = true }
             }
             item {
-                SettingsRowItem(Icons.Rounded.Percent, "Tax & Charges", "${config.taxLabel} ${config.defaultGstPercent}%") { showTaxDialog = true }
+                SettingsRowItem(
+                    icon = Icons.Rounded.Percent,
+                    accent = YoEmerald,
+                    title = "Tax & Charges",
+                    subtitle = "${config.taxLabel} ${config.defaultGstPercent}% • Svc ${config.serviceChargePercent}%"
+                ) { showTaxDialog = true }
             }
             item {
-                SettingsRowItem(Icons.Rounded.RestaurantMenu, "Menu Management", "${state.menuItems.size} items") { showMenuMgrDialog = true }
+                SettingsRowItem(
+                    icon = Icons.Rounded.RestaurantMenu,
+                    accent = YoWarning,
+                    title = "Menu Management",
+                    subtitle = "${state.menuItems.size} dishes configured"
+                ) { showMenuMgrDialog = true }
             }
+
+            item { SectionLabel("HARDWARE & PRINTING") }
             item {
-                SettingsRowItem(Icons.Rounded.Print, "Printer Settings (Bluetooth)", "${state.pairedPrinters.size} paired") {
+                SettingsRowItem(
+                    icon = Icons.Rounded.Print,
+                    accent = YoBlue,
+                    title = "Thermal Printer Setup",
+                    subtitle = printerSummary
+                ) {
                     viewModel.refreshPrinters()
-                    showPrinterDialog = true
+                    showPrinterSheet = true
                 }
             }
+
+            item { SectionLabel("DISPLAYS & THEME") }
             item {
-                SettingsRowItem(Icons.Rounded.Palette, "Theme", themeMode.key.uppercase()) { showThemeDialog = true }
+                SettingsRowItem(
+                    icon = Icons.Rounded.Palette,
+                    accent = YoPurpleLight,
+                    title = "Theme Mode",
+                    subtitle = themeMode.key.uppercase()
+                ) { showThemeDialog = true }
             }
             item {
-                SettingsRowItem(Icons.Rounded.Tv, "CFD Customizer", "Tagline & Display") { showCfdDialog = true }
+                SettingsRowItem(
+                    icon = Icons.Rounded.Tv,
+                    accent = YoEmerald,
+                    title = "CFD & Bill Footer",
+                    subtitle = "Welcome tagline & receipt footer"
+                ) { showCfdDialog = true }
             }
             item {
-                SettingsRowItem(Icons.Rounded.MenuBook, "Digital Menu Board", "Open Live Board", onOpenDigitalMenuBoard)
+                SettingsRowItem(
+                    icon = Icons.Rounded.MenuBook,
+                    accent = YoWarning,
+                    title = "Digital Menu Board",
+                    subtitle = "Open live customer menu display",
+                    onClick = onOpenDigitalMenuBoard
+                )
             }
+
             item {
+                Spacer(Modifier.height(4.dp))
                 Surface(
                     onClick = onSignOut,
-                    shape = RoundedCornerShape(14.dp),
-                    color = YoCrimson.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(16.dp),
+                    color = YoCrimson.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, YoCrimson.copy(alpha = 0.4f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.Center
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = YoCrimson)
-                        Text("Logout", fontWeight = FontWeight.Bold, color = YoCrimson)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Logout", fontWeight = FontWeight.ExtraBold, color = YoCrimson)
                     }
                 }
+                Spacer(Modifier.height(18.dp))
             }
         }
     }
 
     if (showOutletDialog) {
         var name by remember { mutableStateOf(config.resName) }
+        var logoUrl by remember { mutableStateOf(config.logoUrl) }
+        var showLogo by remember { mutableStateOf(config.showLogoOnBill) }
         var gstin by remember { mutableStateOf(config.gstin) }
         var address by remember { mutableStateOf(config.address) }
         var upiVpa by remember { mutableStateOf(config.upiVpa) }
         AlertDialog(
             onDismissRequest = { showOutletDialog = false },
             containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("Outlet & UPI Settings") },
+            title = { Text("Outlet, Bill Logo & UPI") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (logoUrl.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color.White,
+                            modifier = Modifier
+                                .align(Alignment.CenterHorizontally)
+                                .padding(bottom = 4.dp)
+                        ) {
+                            AsyncImage(
+                                model = logoUrl,
+                                contentDescription = "Bill Logo",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .size(72.dp)
+                                    .padding(6.dp)
+                            )
+                        }
+                    }
                     OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Outlet Name") }, singleLine = true)
+                    OutlinedTextField(value = logoUrl, onValueChange = { logoUrl = it }, label = { Text("Bill Logo URL (https://...)") }, singleLine = true)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = showLogo, onCheckedChange = { showLogo = it })
+                        Text("Print Logo on Bills & PDFs")
+                    }
                     OutlinedTextField(value = gstin, onValueChange = { gstin = it }, label = { Text("GSTIN") }, singleLine = true)
                     OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address") }, singleLine = true)
                     OutlinedTextField(value = upiVpa, onValueChange = { upiVpa = it }, label = { Text("UPI VPA") }, singleLine = true)
@@ -174,7 +274,16 @@ fun SettingsScreen(
             },
             confirmButton = {
                 Button(onClick = {
-                    viewModel.saveOutletConfig(mapOf("resName" to name, "gstin" to gstin, "address" to address, "upiVpa" to upiVpa))
+                    viewModel.saveOutletConfig(
+                        mapOf(
+                            "resName" to name.trim(),
+                            "logoUrl" to logoUrl.trim(),
+                            "showLogoOnBill" to showLogo,
+                            "gstin" to gstin.trim(),
+                            "address" to address.trim(),
+                            "upiVpa" to upiVpa.trim()
+                        )
+                    )
                     showOutletDialog = false
                 }) { Text("Save") }
             },
@@ -216,29 +325,216 @@ fun SettingsScreen(
         )
     }
 
-    if (showPrinterDialog) {
-        AlertDialog(
-            onDismissRequest = { showPrinterDialog = false },
-            containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("Paired Bluetooth Printers") },
-            text = {
-                if (state.pairedPrinters.isEmpty()) {
-                    Text("No paired Bluetooth ESC/POS printers found. Pair your thermal printer in Android Bluetooth settings first.")
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        state.pairedPrinters.forEach { p ->
-                            Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                                Row(modifier = Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(p.name, fontWeight = FontWeight.Bold)
-                                    Text(p.address, style = MaterialTheme.typography.labelSmall)
+    // Complete Add & Configure Thermal Printer Bottom Sheet
+    if (showPrinterSheet) {
+        val cur = state.savedPrinter
+        var tab by remember(cur) { mutableIntStateOf(if (cur.mode == "NETWORK") 1 else 0) }
+        var paperWidth by remember(cur) { mutableStateOf(cur.paperWidth) }
+        var autoBill by remember(cur) { mutableStateOf(cur.autoPrintBill) }
+        var autoKot by remember(cur) { mutableStateOf(cur.autoPrintKot) }
+        var netName by remember(cur) { mutableStateOf(if (cur.mode == "NETWORK") cur.name else "Kitchen / Counter LAN Printer") }
+        var netIp by remember(cur) { mutableStateOf(if (cur.mode == "NETWORK") cur.address else "192.168.1.100") }
+        var netPort by remember(cur) { mutableStateOf(cur.port.toString()) }
+
+        ModalBottomSheet(
+            onDismissRequest = { showPrinterSheet = false },
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Thermal Printer Setup", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+                    if (cur.isConfigured) {
+                        Button(
+                            onClick = { viewModel.testPrint(cur, config) },
+                            enabled = !state.isBusy,
+                            colors = ButtonDefaults.buttonColors(containerColor = YoEmerald)
+                        ) {
+                            Text("Test Print", color = Color.Black, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                if (cur.isConfigured) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = YoEmerald.copy(alpha = 0.14f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text("Active: ${cur.name.ifBlank { cur.address }}", fontWeight = FontWeight.Bold, color = YoEmerald)
+                                Text("${cur.mode} • ${cur.address} • ${cur.paperWidth}", style = MaterialTheme.typography.bodyMedium)
+                            }
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = YoEmerald)
+                        }
+                    }
+                }
+
+                // Mode Tabs: Bluetooth vs Wi-Fi / LAN
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = tab == 0,
+                        onClick = { tab = 0; viewModel.refreshPrinters() },
+                        label = { Text("Bluetooth Printer") },
+                        leadingIcon = { Icon(Icons.Rounded.Bluetooth, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = YoPurple, selectedLabelColor = Color.White)
+                    )
+                    FilterChip(
+                        selected = tab == 1,
+                        onClick = { tab = 1 },
+                        label = { Text("Wi-Fi / LAN (IP)") },
+                        leadingIcon = { Icon(Icons.Rounded.Wifi, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = YoPurple, selectedLabelColor = Color.White)
+                    )
+                }
+
+                // Paper Width + Auto Print toggles
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Paper:", fontWeight = FontWeight.Bold)
+                    listOf("58mm", "80mm").forEach { w ->
+                        FilterChip(
+                            selected = paperWidth == w,
+                            onClick = {
+                                paperWidth = w
+                                if (cur.isConfigured) {
+                                    viewModel.savePrinterConfig(cur.copy(paperWidth = w))
+                                }
+                            },
+                            label = { Text(w) }
+                        )
+                    }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Auto-Print Bill on Generate")
+                    Switch(checked = autoBill, onCheckedChange = {
+                        autoBill = it
+                        if (cur.isConfigured) viewModel.savePrinterConfig(cur.copy(autoPrintBill = it))
+                    })
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Auto-Print KOT on Send")
+                    Switch(checked = autoKot, onCheckedChange = {
+                        autoKot = it
+                        if (cur.isConfigured) viewModel.savePrinterConfig(cur.copy(autoPrintKot = it))
+                    })
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                if (tab == 0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Paired Bluetooth Devices", fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TextButton(onClick = { viewModel.refreshPrinters() }) { Text("Refresh") }
+                            FilledTonalButton(onClick = {
+                                context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                            }) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Pair New")
+                            }
+                        }
+                    }
+
+                    if (state.pairedPrinters.isEmpty()) {
+                        Text(
+                            "No paired Bluetooth printers found. Tap 'Pair New' to pair your thermal printer in Android Bluetooth Settings, then tap Refresh.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        state.pairedPrinters.forEach { dev ->
+                            val isSelected = cur.mode == "BLUETOOTH" && cur.address == dev.address
+                            Surface(
+                                onClick = {
+                                    viewModel.savePrinterConfig(
+                                        SavedPrinterConfig(
+                                            mode = "BLUETOOTH",
+                                            name = dev.name,
+                                            address = dev.address,
+                                            paperWidth = paperWidth,
+                                            autoPrintBill = autoBill,
+                                            autoPrintKot = autoKot
+                                        )
+                                    )
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isSelected) YoPurple.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
+                                border = if (isSelected) BorderStroke(1.5.dp, YoPurple) else null,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(dev.name, fontWeight = FontWeight.Bold)
+                                        Text(dev.address, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Text(
+                                        if (isSelected) "DEFAULT ✓" else "Select",
+                                        color = if (isSelected) YoPurpleLight else MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
                             }
                         }
                     }
+                } else {
+                    Text("Add Wi-Fi / LAN ESC/POS Printer", fontWeight = FontWeight.Bold)
+                    OutlinedTextField(value = netName, onValueChange = { netName = it }, label = { Text("Printer Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = netIp, onValueChange = { netIp = it }, label = { Text("IP Address (e.g. 192.168.1.100)") }, singleLine = true, modifier = Modifier.weight(2f))
+                        OutlinedTextField(value = netPort, onValueChange = { netPort = it }, label = { Text("Port") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+                    }
+                    Button(
+                        onClick = {
+                            if (netIp.isNotBlank()) {
+                                viewModel.savePrinterConfig(
+                                    SavedPrinterConfig(
+                                        mode = "NETWORK",
+                                        name = netName.ifBlank { "Network Printer" },
+                                        address = netIp.trim(),
+                                        port = netPort.toIntOrNull() ?: 9100,
+                                        paperWidth = paperWidth,
+                                        autoPrintBill = autoBill,
+                                        autoPrintKot = autoKot
+                                    )
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Save Network Printer")
+                    }
                 }
-            },
-            confirmButton = { Button(onClick = { showPrinterDialog = false }) { Text("Done") } }
-        )
+            }
+        }
     }
 
     if (showThemeDialog) {
@@ -329,15 +625,26 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = YoPurpleLight,
+        modifier = Modifier.padding(top = 6.dp, start = 4.dp)
+    )
+}
+
+@Composable
 private fun SettingsRowItem(
     icon: ImageVector,
+    accent: Color,
     title: String,
     subtitle: String,
     onClick: () -> Unit
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = Modifier.fillMaxWidth()
@@ -347,8 +654,16 @@ private fun SettingsRowItem(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(icon, contentDescription = null, tint = YoPurpleLight)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.weight(1f)) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(accent.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+                }
                 Column {
                     Text(title, fontWeight = FontWeight.Bold)
                     Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -6,6 +6,11 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import com.yopos.app.data.local.SavedPrinterConfig
 import com.yopos.app.domain.model.Invoice
 import com.yopos.app.domain.model.KotTicket
 import com.yopos.app.domain.model.OutletConfig
@@ -14,6 +19,9 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.URL
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -43,33 +51,101 @@ class EscPosPrinterManager @Inject constructor(
         }.getOrDefault(emptyList())
     }
 
-    @SuppressLint("MissingPermission")
     suspend fun printInvoice(
-        deviceAddress: String,
+        printer: SavedPrinterConfig,
         invoice: Invoice,
         config: OutletConfig,
         openCashDrawer: Boolean = false
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val bytes = buildInvoiceEscPosBytes(invoice, config, openCashDrawer)
-            sendBytes(deviceAddress, bytes)
+            require(printer.address.isNotBlank()) { "No thermal printer configured" }
+            val logoBmp = if (config.showLogoOnBill && config.logoUrl.isNotBlank()) {
+                fetchBitmap(config.logoUrl)
+            } else null
+            val is58mm = printer.paperWidth == "58mm"
+            val bytes = buildInvoiceEscPosBytes(invoice, config, logoBmp, is58mm, openCashDrawer)
+            sendToPrinter(printer, bytes)
         }
     }
 
-    @SuppressLint("MissingPermission")
-    suspend fun printKot(
+    suspend fun printInvoiceToAddress(
         deviceAddress: String,
+        invoice: Invoice,
+        config: OutletConfig,
+        paperWidth: String = config.defaultPaperWidth,
+        openCashDrawer: Boolean = false
+    ): Result<Unit> = printInvoice(
+        printer = SavedPrinterConfig(mode = "BLUETOOTH", address = deviceAddress, paperWidth = paperWidth),
+        invoice = invoice,
+        config = config,
+        openCashDrawer = openCashDrawer
+    )
+
+    suspend fun printKot(
+        printer: SavedPrinterConfig,
         kot: KotTicket,
         config: OutletConfig
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val bytes = buildKotEscPosBytes(kot, config)
-            sendBytes(deviceAddress, bytes)
+            require(printer.address.isNotBlank()) { "No thermal printer configured" }
+            val is58mm = printer.paperWidth == "58mm"
+            val bytes = buildKotEscPosBytes(kot, config, is58mm)
+            sendToPrinter(printer, bytes)
+        }
+    }
+
+    suspend fun testPrint(
+        printer: SavedPrinterConfig,
+        config: OutletConfig
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(printer.address.isNotBlank()) { "Select or enter a printer first" }
+            val logoBmp = if (config.showLogoOnBill && config.logoUrl.isNotBlank()) {
+                fetchBitmap(config.logoUrl)
+            } else null
+            val is58mm = printer.paperWidth == "58mm"
+            val lineLen = if (is58mm) 32 else 48
+            val out = ByteArrayOutputStream()
+            fun cmd(vararg b: Int) = b.forEach { out.write(it) }
+            fun text(s: String) = out.write((s + "\n").toByteArray(Charsets.US_ASCII))
+
+            cmd(0x1B, 0x40) // Init
+            cmd(0x1B, 0x61, 0x01) // Center
+            if (logoBmp != null) {
+                out.write(bitmapToEscPosRaster(logoBmp, if (is58mm) 220 else 300))
+                text("")
+            }
+            cmd(0x1B, 0x45, 0x01, 0x1D, 0x21, 0x11)
+            text(config.resName.ifBlank { "YO POS" })
+            cmd(0x1D, 0x21, 0x00, 0x1B, 0x45, 0x00)
+            text("-".repeat(lineLen))
+            text("THERMAL PRINTER TEST OK")
+            text("Mode: ${printer.mode} | Width: ${printer.paperWidth}")
+            text(if (logoBmp != null) "Logo: PRINTED" else "Logo: NONE / NOT SET")
+            text("-".repeat(lineLen))
+            text("\n\n\n")
+            cmd(0x1D, 0x56, 0x00)
+
+            sendToPrinter(printer, out.toByteArray())
+        }
+    }
+
+    private fun sendToPrinter(printer: SavedPrinterConfig, data: ByteArray) {
+        if (printer.mode.equals("NETWORK", ignoreCase = true)) {
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress(printer.address.trim(), printer.port), 5000)
+                socket.getOutputStream().use { out ->
+                    out.write(data)
+                    out.flush()
+                }
+            }
+        } else {
+            sendBluetoothBytes(printer.address.trim(), data)
         }
     }
 
     @SuppressLint("MissingPermission")
-    private fun sendBytes(deviceAddress: String, data: ByteArray) {
+    private fun sendBluetoothBytes(deviceAddress: String, data: ByteArray) {
         val adapter = bluetoothAdapter ?: error("Bluetooth unavailable")
         val device: BluetoothDevice = adapter.getRemoteDevice(deviceAddress)
         var socket: BluetoothSocket? = null
@@ -84,59 +160,122 @@ class EscPosPrinterManager @Inject constructor(
         }
     }
 
+    private fun fetchBitmap(urlStr: String): Bitmap? = runCatching {
+        val conn = URL(urlStr).openConnection().apply {
+            connectTimeout = 4000
+            readTimeout = 4000
+        }
+        conn.getInputStream().use { BitmapFactory.decodeStream(it) }
+    }.getOrNull()
+
+    /**
+     * Converts a Bitmap into ESC/POS GS v 0 monochrome raster command bytes.
+     */
+    private fun bitmapToEscPosRaster(src: Bitmap, maxWidthPx: Int): ByteArray {
+        val scale = (maxWidthPx.toFloat() / src.width.coerceAtLeast(1)).coerceAtMost(1f)
+        val rawW = (src.width * scale).toInt().coerceAtLeast(8)
+        val width = (rawW / 8) * 8 // multiple of 8
+        val height = (src.height * (width.toFloat() / src.width.coerceAtLeast(1))).toInt().coerceAtLeast(8)
+
+        val scaled = Bitmap.createScaledBitmap(src, width, height, true)
+        val whiteBg = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        Canvas(whiteBg).apply {
+            drawColor(Color.WHITE)
+            drawBitmap(scaled, 0f, 0f, null)
+        }
+
+        val bytesPerRow = width / 8
+        val out = ByteArrayOutputStream()
+        // GS v 0 m xL xH yL yH
+        out.write(0x1D)
+        out.write(0x76)
+        out.write(0x30)
+        out.write(0x00)
+        out.write(bytesPerRow and 0xFF)
+        out.write((bytesPerRow shr 8) and 0xFF)
+        out.write(height and 0xFF)
+        out.write((height shr 8) and 0xFF)
+
+        for (y in 0 until height) {
+            for (xByte in 0 until bytesPerRow) {
+                var slice = 0
+                for (bit in 0 until 8) {
+                    val pixel = whiteBg.getPixel(xByte * 8 + bit, y)
+                    val lum = (Color.red(pixel) * 299 + Color.green(pixel) * 587 + Color.blue(pixel) * 114) / 1000
+                    if (lum < 140) {
+                        slice = slice or (1 shl (7 - bit))
+                    }
+                }
+                out.write(slice)
+            }
+        }
+        return out.toByteArray()
+    }
+
     private fun buildInvoiceEscPosBytes(
         invoice: Invoice,
         config: OutletConfig,
+        logoBmp: Bitmap?,
+        is58mm: Boolean,
         openDrawer: Boolean
     ): ByteArray {
         val out = ByteArrayOutputStream()
-        val curr = "Rs." // ESC/POS ASCII-safe currency fallback
+        val curr = "Rs."
+        val lineLen = if (is58mm) 32 else 48
+        val nameCol = if (is58mm) 20 else 34
+        val amtCol = lineLen - nameCol
+
         fun cmd(vararg b: Int) = b.forEach { out.write(it) }
         fun text(s: String) = out.write((s + "\n").toByteArray(Charsets.US_ASCII))
 
-        // Init
-        cmd(0x1B, 0x40)
-        // Center + Bold + Double Height
-        cmd(0x1B, 0x61, 0x01, 0x1B, 0x45, 0x01, 0x1D, 0x21, 0x11)
+        cmd(0x1B, 0x40) // Init
+        cmd(0x1B, 0x61, 0x01) // Center
+
+        if (logoBmp != null) {
+            out.write(bitmapToEscPosRaster(logoBmp, if (is58mm) 220 else 300))
+            text("")
+        }
+
+        cmd(0x1B, 0x45, 0x01, 0x1D, 0x21, 0x11)
         text(config.resName.ifBlank { "YO POS" })
         cmd(0x1D, 0x21, 0x00, 0x1B, 0x45, 0x00)
-        if (config.address.isNotBlank()) text(config.address.take(32))
-        if (config.gstin.isNotBlank()) text("GSTIN: ${config.gstin}")
+        if (config.showAddressOnBill && config.address.isNotBlank()) text(config.address.take(lineLen))
+        if (config.showGstinOnBill && config.gstin.isNotBlank()) text("GSTIN: ${config.gstin}")
 
         cmd(0x1B, 0x61, 0x00) // Left align
-        text("--------------------------------")
+        text("-".repeat(lineLen))
         text("Bill : ${invoice.invoiceNumber}")
         text("Table: ${invoice.table ?: invoice.channel.label}")
-        text("--------------------------------")
+        text("-".repeat(lineLen))
         invoice.items.forEach { item ->
-            val left = "${item.qty}x ${item.name.take(16)}".padEnd(20)
-            val right = BusinessRules.toRupeesString(item.pricePaise * item.qty).padStart(12)
+            val left = "${item.qty}x ${item.name.take(nameCol - 4)}".padEnd(nameCol)
+            val right = BusinessRules.toRupeesString(item.pricePaise * item.qty).padStart(amtCol)
             text("$left$right")
         }
-        text("--------------------------------")
-        text("Sub Total".padEnd(20) + BusinessRules.toRupeesString(invoice.subtotalPaise).padStart(12))
+        text("-".repeat(lineLen))
+        text("Sub Total".padEnd(nameCol) + BusinessRules.toRupeesString(invoice.subtotalPaise).padStart(amtCol))
         if (invoice.discountPaise > 0) {
-            text("Discount".padEnd(20) + ("-" + BusinessRules.toRupeesString(invoice.discountPaise)).padStart(12))
+            text("Discount".padEnd(nameCol) + ("-" + BusinessRules.toRupeesString(invoice.discountPaise)).padStart(amtCol))
         }
-        text(config.taxLabel.padEnd(20) + BusinessRules.toRupeesString(invoice.taxPaise).padStart(12))
+        text(config.taxLabel.padEnd(nameCol) + BusinessRules.toRupeesString(invoice.taxPaise).padStart(amtCol))
         cmd(0x1B, 0x45, 0x01)
-        text("TOTAL ($curr)".padEnd(20) + BusinessRules.toRupeesString(invoice.grandTotalPaise).padStart(12))
+        text("TOTAL ($curr)".padEnd(nameCol) + BusinessRules.toRupeesString(invoice.grandTotalPaise).padStart(amtCol))
         cmd(0x1B, 0x45, 0x00)
-        text("Paid (${invoice.paymentMethod.ifBlank { "UNPAID" }})".padEnd(20) + BusinessRules.toRupeesString(invoice.paidAmountPaise).padStart(12))
-        text("--------------------------------")
+        text("Paid (${invoice.paymentMethod.ifBlank { "UNPAID" }})".padEnd(nameCol) + BusinessRules.toRupeesString(invoice.paidAmountPaise).padStart(amtCol))
+        text("-".repeat(lineLen))
         cmd(0x1B, 0x61, 0x01)
         text(config.billFooter.ifBlank { "Thank you! Visit Again." })
         text("\n\n\n")
-        // Cut paper
-        cmd(0x1D, 0x56, 0x00)
+        cmd(0x1D, 0x56, 0x00) // Cut
         if (openDrawer) {
             cmd(0x1B, 0x70, 0x00, 0x19, 0xFA)
         }
         return out.toByteArray()
     }
 
-    private fun buildKotEscPosBytes(kot: KotTicket, config: OutletConfig): ByteArray {
+    private fun buildKotEscPosBytes(kot: KotTicket, config: OutletConfig, is58mm: Boolean): ByteArray {
         val out = ByteArrayOutputStream()
+        val lineLen = if (is58mm) 32 else 48
         fun cmd(vararg b: Int) = b.forEach { out.write(it) }
         fun text(s: String) = out.write((s + "\n").toByteArray(Charsets.US_ASCII))
 
@@ -146,7 +285,7 @@ class EscPosPrinterManager @Inject constructor(
         cmd(0x1D, 0x21, 0x00, 0x1B, 0x45, 0x00)
         text("${config.resName} | ${kot.id}")
         cmd(0x1B, 0x61, 0x00)
-        text("--------------------------------")
+        text("-".repeat(lineLen))
         kot.items.forEach { item ->
             cmd(0x1B, 0x45, 0x01)
             text("${item.qty} x ${item.name}")
@@ -155,7 +294,7 @@ class EscPosPrinterManager @Inject constructor(
                 text("  Note: ${item.notes}")
             }
         }
-        text("--------------------------------")
+        text("-".repeat(lineLen))
         text("\n\n\n")
         cmd(0x1D, 0x56, 0x00)
         return out.toByteArray()

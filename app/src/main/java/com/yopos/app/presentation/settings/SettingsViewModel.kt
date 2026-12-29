@@ -2,6 +2,8 @@ package com.yopos.app.presentation.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.yopos.app.data.local.SavedPrinterConfig
+import com.yopos.app.data.local.SessionPreferences
 import com.yopos.app.data.repository.AdminAndStaffRepository
 import com.yopos.app.data.repository.PosRepository
 import com.yopos.app.domain.model.MenuItem
@@ -17,6 +19,7 @@ import javax.inject.Inject
 data class SettingsUiState(
     val menuItems: List<MenuItem> = emptyList(),
     val pairedPrinters: List<PairedPrinterDevice> = emptyList(),
+    val savedPrinter: SavedPrinterConfig = SavedPrinterConfig(),
     val isBusy: Boolean = false,
     val message: String? = null
 )
@@ -25,7 +28,8 @@ data class SettingsUiState(
 class SettingsViewModel @Inject constructor(
     private val adminRepo: AdminAndStaffRepository,
     private val posRepo: PosRepository,
-    private val printerManager: EscPosPrinterManager
+    private val printerManager: EscPosPrinterManager,
+    private val prefs: SessionPreferences
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -34,6 +38,14 @@ class SettingsViewModel @Inject constructor(
     private var currentOrgId = "default_org"
     private var currentOutletId = ""
     private var observeJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            prefs.savedPrinterFlow.collectLatest { printer ->
+                _uiState.update { it.copy(savedPrinter = printer) }
+            }
+        }
+    }
 
     fun bind(orgId: String, outletId: String) {
         if (currentOrgId == orgId && currentOutletId == outletId && observeJob != null) return
@@ -50,6 +62,29 @@ class SettingsViewModel @Inject constructor(
 
     fun refreshPrinters() {
         _uiState.update { it.copy(pairedPrinters = printerManager.getPairedPrinters()) }
+    }
+
+    fun savePrinterConfig(printerCfg: SavedPrinterConfig) {
+        viewModelScope.launch {
+            prefs.savePrinterConfig(printerCfg)
+            _uiState.update { it.copy(message = "Thermal printer saved: ${printerCfg.name.ifBlank { printerCfg.address }}") }
+        }
+    }
+
+    fun testPrint(printerCfg: SavedPrinterConfig, outletConfig: OutletConfig) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val res = printerManager.testPrint(printerCfg, outletConfig)
+            _uiState.update {
+                it.copy(
+                    isBusy = false,
+                    message = res.fold(
+                        onSuccess = { "Test print sent successfully!" },
+                        onFailure = { e -> "Test print failed: ${e.message}" }
+                    )
+                )
+            }
+        }
     }
 
     fun saveOutletConfig(updates: Map<String, Any?>) {

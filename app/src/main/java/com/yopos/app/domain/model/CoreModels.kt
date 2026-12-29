@@ -66,6 +66,10 @@ data class LoyaltyTier(
 data class OutletConfig(
     val resName: String = "YO POS",
     val logoUrl: String = "",
+    val showLogoOnBill: Boolean = true,
+    val showAddressOnBill: Boolean = true,
+    val showGstinOnBill: Boolean = true,
+    val defaultPaperWidth: String = "80mm",
     val primaryColor: String = "#dc143c",
     val accentColor: String = "#10b981",
     val themeMode: String = "dark",

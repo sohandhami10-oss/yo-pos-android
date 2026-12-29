@@ -2,6 +2,8 @@ package com.yopos.app.presentation.billing
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.yopos.app.data.local.SavedPrinterConfig
+import com.yopos.app.data.local.SessionPreferences
 import com.yopos.app.data.repository.BillingAndTablesRepository
 import com.yopos.app.data.repository.PosRepository
 import com.yopos.app.domain.model.*
@@ -28,6 +30,7 @@ data class BillingUiState(
     val filter: BillFilter = BillFilter.ALL,
     val selectedInvoice: Invoice? = null,
     val pairedPrinters: List<PairedPrinterDevice> = emptyList(),
+    val savedPrinter: SavedPrinterConfig = SavedPrinterConfig(),
     val isBusy: Boolean = false,
     val message: String? = null
 )
@@ -37,6 +40,7 @@ class BillingViewModel @Inject constructor(
     private val posRepository: PosRepository,
     private val billingRepo: BillingAndTablesRepository,
     private val printerManager: EscPosPrinterManager,
+    private val prefs: SessionPreferences,
     private val networkMonitor: NetworkMonitor
 ) : ViewModel() {
 
@@ -48,6 +52,14 @@ class BillingViewModel @Inject constructor(
     private var currentOperator = OperatorContext()
     private var currentConfig = OutletConfig()
     private var observeJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            prefs.savedPrinterFlow.collectLatest { printer ->
+                _uiState.update { it.copy(savedPrinter = printer) }
+            }
+        }
+    }
 
     fun bind(orgId: String, outletId: String, operator: OperatorContext, config: OutletConfig) {
         currentOperator = operator
@@ -118,10 +130,27 @@ class BillingViewModel @Inject constructor(
         }
     }
 
+    fun printDefaultThermal(invoice: Invoice) {
+        val printer = _uiState.value.savedPrinter
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val res = printerManager.printInvoice(printer, invoice, currentConfig)
+            _uiState.update {
+                it.copy(
+                    isBusy = false,
+                    message = res.fold(
+                        onSuccess = { "Printed on ${printer.name.ifBlank { printer.address }}" },
+                        onFailure = { e -> "Print failed: ${e.message}" }
+                    )
+                )
+            }
+        }
+    }
+
     fun printBluetooth(deviceAddress: String, invoice: Invoice) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
-            val res = printerManager.printInvoice(deviceAddress, invoice, currentConfig)
+            val res = printerManager.printInvoiceToAddress(deviceAddress, invoice, currentConfig)
             _uiState.update {
                 it.copy(
                     isBusy = false,

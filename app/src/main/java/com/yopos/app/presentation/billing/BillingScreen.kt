@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -29,11 +30,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
 import com.yopos.app.domain.model.*
 import com.yopos.app.domain.usecase.BusinessRules
 import com.yopos.app.presentation.common.theme.*
 import com.yopos.app.util.InvoicePdfGenerator
 import com.yopos.app.util.UpiQrGenerator
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -54,6 +57,7 @@ fun BillingScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(state.message) {
         val msg = state.message ?: return@LaunchedEffect
@@ -215,6 +219,24 @@ fun BillingScreen(
                     .padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                if (config.showLogoOnBill && config.logoUrl.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color.White,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    ) {
+                        AsyncImage(
+                            model = config.logoUrl,
+                            contentDescription = "Restaurant Logo",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .height(54.dp)
+                                .widthIn(max = 160.dp)
+                                .padding(6.dp)
+                        )
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -356,7 +378,7 @@ fun BillingScreen(
                         leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp)) }
                     )
                     AssistChip(
-                        onClick = { InvoicePdfGenerator.shareInvoicePdf(context, inv, config) },
+                        onClick = { coroutineScope.launch { InvoicePdfGenerator.shareInvoicePdf(context, inv, config) } },
                         label = { Text("PDF") },
                         leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp)) }
                     )
@@ -456,19 +478,31 @@ fun BillingScreen(
                 title = { Text("Print Bill") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
+                        if (state.savedPrinter.isConfigured) {
+                            Button(
+                                onClick = {
+                                    viewModel.printDefaultThermal(inv)
+                                    showPrinterDialog = false
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = YoPurple),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Thermal: ${state.savedPrinter.name.ifBlank { state.savedPrinter.address }}")
+                            }
+                        }
+                        FilledTonalButton(
                             onClick = {
-                                InvoicePdfGenerator.printViaAndroidPrintManager(context, inv, config)
+                                coroutineScope.launch { InvoicePdfGenerator.printViaAndroidPrintManager(context, inv, config) }
                                 showPrinterDialog = false
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("System / PDF Print")
+                            Text("System / PDF Print (With Logo)")
                         }
                         HorizontalDivider()
                         Text("Bluetooth ESC/POS Printers:", style = MaterialTheme.typography.labelLarge)
                         if (state.pairedPrinters.isEmpty()) {
-                            Text("No paired Bluetooth printers found.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("No paired Bluetooth printers found. Add one in Settings → Thermal Printer Setup.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         } else {
                             state.pairedPrinters.forEach { dev ->
                                 OutlinedButton(

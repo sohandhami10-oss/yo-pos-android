@@ -2,9 +2,12 @@ package com.yopos.app.util
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
@@ -20,9 +23,12 @@ import androidx.core.content.FileProvider
 import com.yopos.app.domain.model.Invoice
 import com.yopos.app.domain.model.OutletConfig
 import com.yopos.app.domain.usecase.BusinessRules
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.net.URL
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -30,116 +36,148 @@ import java.util.Locale
 
 object InvoicePdfGenerator {
 
-    fun createInvoicePdf(context: Context, invoice: Invoice, config: OutletConfig): File {
-        val dir = File(context.cacheDir, "invoices").apply { mkdirs() }
-        val safeName = invoice.invoiceNumber.replace("/", "_").ifBlank { invoice.id }
-        val outFile = File(dir, "$safeName.pdf")
-
-        val pageWidth = 300 // ~80mm thermal receipt aspect
-        val estimatedHeight = (360 + invoice.items.size * 22).coerceAtLeast(420)
-
-        val doc = PdfDocument()
-        val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, estimatedHeight, 1).create()
-        val page = doc.startPage(pageInfo)
-        val canvas: Canvas = page.canvas
-
-        val titlePaint = Paint().apply {
-            color = Color.BLACK
-            textSize = 14f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-        }
-        val bodyPaint = Paint().apply {
-            color = Color.BLACK
-            textSize = 9.5f
-            typeface = Typeface.MONOSPACE
-        }
-        val boldPaint = Paint().apply {
-            color = Color.BLACK
-            textSize = 10f
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-        }
-        val linePaint = Paint().apply {
-            color = Color.DKGRAY
-            strokeWidth = 0.8f
-        }
-
-        var y = 26f
-        val cx = pageWidth / 2f
-        canvas.drawText(config.resName.ifBlank { "YO POS" }, cx, y, titlePaint)
-        y += 14f
-        if (config.address.isNotBlank()) {
-            bodyPaint.textAlign = Paint.Align.CENTER
-            canvas.drawText(config.address.take(42), cx, y, bodyPaint)
-            y += 12f
-        }
-        if (config.gstin.isNotBlank()) {
-            bodyPaint.textAlign = Paint.Align.CENTER
-            canvas.drawText("GSTIN: ${config.gstin}", cx, y, bodyPaint)
-            y += 14f
-        }
-
-        bodyPaint.textAlign = Paint.Align.LEFT
-        canvas.drawLine(12f, y, pageWidth - 12f, y, linePaint)
-        y += 14f
-
-        val dateStr = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(Date(invoice.timestampMs))
-        canvas.drawText("Bill: ${invoice.invoiceNumber}", 12f, y, boldPaint)
-        y += 12f
-        canvas.drawText("Table: ${invoice.table ?: invoice.channel.label}", 12f, y, bodyPaint)
-        y += 12f
-        canvas.drawText(dateStr, 12f, y, bodyPaint)
-        y += 10f
-        canvas.drawLine(12f, y, pageWidth - 12f, y, linePaint)
-        y += 14f
-
-        val curr = config.currency
-        invoice.items.forEach { item ->
-            val name = item.name.take(20)
-            val amt = BusinessRules.formatCurrency(item.pricePaise * item.qty, curr)
-            canvas.drawText("${item.qty}x $name", 12f, y, bodyPaint)
-            bodyPaint.textAlign = Paint.Align.RIGHT
-            canvas.drawText(amt, pageWidth - 12f, y, bodyPaint)
-            bodyPaint.textAlign = Paint.Align.LEFT
-            y += 14f
-        }
-
-        canvas.drawLine(12f, y, pageWidth - 12f, y, linePaint)
-        y += 14f
-
-        fun drawSummaryRow(label: String, amount: Long, paint: Paint = bodyPaint) {
-            paint.textAlign = Paint.Align.LEFT
-            canvas.drawText(label, 12f, y, paint)
-            paint.textAlign = Paint.Align.RIGHT
-            canvas.drawText(BusinessRules.formatCurrency(amount, curr), pageWidth - 12f, y, paint)
-            paint.textAlign = Paint.Align.LEFT
-            y += 13f
-        }
-
-        drawSummaryRow("Sub Total", invoice.subtotalPaise)
-        if (invoice.discountPaise > 0) drawSummaryRow("Discount", -invoice.discountPaise)
-        if (invoice.serviceChargePaise > 0) drawSummaryRow("Service Charge", invoice.serviceChargePaise)
-        if (invoice.packagingPaise + invoice.deliveryPaise > 0) {
-            drawSummaryRow("Pkg / Delivery", invoice.packagingPaise + invoice.deliveryPaise)
-        }
-        drawSummaryRow(config.taxLabel, invoice.taxPaise)
-        if (invoice.tipPaise > 0) drawSummaryRow("Tip", invoice.tipPaise)
-
-        y += 4f
-        drawSummaryRow("GRAND TOTAL", invoice.grandTotalPaise, boldPaint)
-        drawSummaryRow("Paid (${invoice.paymentMethod.ifBlank { "UNPAID" }})", invoice.paidAmountPaise)
-
-        y += 12f
-        bodyPaint.textAlign = Paint.Align.CENTER
-        canvas.drawText(config.billFooter.ifBlank { "Thank you! Visit Again." }, cx, y, bodyPaint)
-
-        doc.finishPage(page)
-        FileOutputStream(outFile).use { doc.writeTo(it) }
-        doc.close()
-        return outFile
+    private suspend fun fetchLogoBitmap(urlStr: String): Bitmap? = withContext(Dispatchers.IO) {
+        if (urlStr.isBlank()) return@withContext null
+        runCatching {
+            val conn = URL(urlStr).openConnection().apply {
+                connectTimeout = 4000
+                readTimeout = 4000
+            }
+            conn.getInputStream().use { BitmapFactory.decodeStream(it) }
+        }.getOrNull()
     }
 
-    fun shareInvoicePdf(context: Context, invoice: Invoice, config: OutletConfig) {
+    suspend fun createInvoicePdf(context: Context, invoice: Invoice, config: OutletConfig): File {
+        val logoBmp = if (config.showLogoOnBill && config.logoUrl.isNotBlank()) {
+            fetchLogoBitmap(config.logoUrl)
+        } else null
+
+        return withContext(Dispatchers.IO) {
+            val dir = File(context.cacheDir, "invoices").apply { mkdirs() }
+            val safeName = invoice.invoiceNumber.replace("/", "_").ifBlank { invoice.id }
+            val outFile = File(dir, "$safeName.pdf")
+
+            val pageWidth = 300
+            val logoExtraH = if (logoBmp != null) 62 else 0
+            val estimatedHeight = (380 + logoExtraH + invoice.items.size * 22).coerceAtLeast(440)
+
+            val doc = PdfDocument()
+            val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, estimatedHeight, 1).create()
+            val page = doc.startPage(pageInfo)
+            val canvas: Canvas = page.canvas
+
+            val titlePaint = Paint().apply {
+                color = Color.BLACK
+                textSize = 14f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+            }
+            val bodyPaint = Paint().apply {
+                color = Color.BLACK
+                textSize = 9.5f
+                typeface = Typeface.MONOSPACE
+            }
+            val boldPaint = Paint().apply {
+                color = Color.BLACK
+                textSize = 10f
+                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            }
+            val linePaint = Paint().apply {
+                color = Color.DKGRAY
+                strokeWidth = 0.8f
+            }
+
+            var y = 18f
+            val cx = pageWidth / 2f
+
+            if (logoBmp != null) {
+                val maxH = 50f
+                val maxW = 140f
+                val ratio = minOf(maxW / logoBmp.width.coerceAtLeast(1), maxH / logoBmp.height.coerceAtLeast(1))
+                val drawW = logoBmp.width * ratio
+                val drawH = logoBmp.height * ratio
+                val dst = RectF(cx - drawW / 2f, y, cx + drawW / 2f, y + drawH)
+                canvas.drawBitmap(logoBmp, null, dst, null)
+                y += drawH + 14f
+            } else {
+                y = 26f
+            }
+
+            canvas.drawText(config.resName.ifBlank { "YO POS" }, cx, y, titlePaint)
+            y += 14f
+            if (config.showAddressOnBill && config.address.isNotBlank()) {
+                bodyPaint.textAlign = Paint.Align.CENTER
+                canvas.drawText(config.address.take(42), cx, y, bodyPaint)
+                y += 12f
+            }
+            if (config.showGstinOnBill && config.gstin.isNotBlank()) {
+                bodyPaint.textAlign = Paint.Align.CENTER
+                canvas.drawText("GSTIN: ${config.gstin}", cx, y, bodyPaint)
+                y += 14f
+            }
+
+            bodyPaint.textAlign = Paint.Align.LEFT
+            canvas.drawLine(12f, y, pageWidth - 12f, y, linePaint)
+            y += 14f
+
+            val dateStr = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(Date(invoice.timestampMs))
+            canvas.drawText("Bill: ${invoice.invoiceNumber}", 12f, y, boldPaint)
+            y += 12f
+            canvas.drawText("Table: ${invoice.table ?: invoice.channel.label}", 12f, y, bodyPaint)
+            y += 12f
+            canvas.drawText(dateStr, 12f, y, bodyPaint)
+            y += 10f
+            canvas.drawLine(12f, y, pageWidth - 12f, y, linePaint)
+            y += 14f
+
+            val curr = config.currency
+            invoice.items.forEach { item ->
+                val name = item.name.take(20)
+                val amt = BusinessRules.formatCurrency(item.pricePaise * item.qty, curr)
+                canvas.drawText("${item.qty}x $name", 12f, y, bodyPaint)
+                bodyPaint.textAlign = Paint.Align.RIGHT
+                canvas.drawText(amt, pageWidth - 12f, y, bodyPaint)
+                bodyPaint.textAlign = Paint.Align.LEFT
+                y += 14f
+            }
+
+            canvas.drawLine(12f, y, pageWidth - 12f, y, linePaint)
+            y += 14f
+
+            fun drawSummaryRow(label: String, amount: Long, paint: Paint = bodyPaint) {
+                paint.textAlign = Paint.Align.LEFT
+                canvas.drawText(label, 12f, y, paint)
+                paint.textAlign = Paint.Align.RIGHT
+                canvas.drawText(BusinessRules.formatCurrency(amount, curr), pageWidth - 12f, y, paint)
+                paint.textAlign = Paint.Align.LEFT
+                y += 13f
+            }
+
+            drawSummaryRow("Sub Total", invoice.subtotalPaise)
+            if (invoice.discountPaise > 0) drawSummaryRow("Discount", -invoice.discountPaise)
+            if (invoice.serviceChargePaise > 0) drawSummaryRow("Service Charge", invoice.serviceChargePaise)
+            if (invoice.packagingPaise + invoice.deliveryPaise > 0) {
+                drawSummaryRow("Pkg / Delivery", invoice.packagingPaise + invoice.deliveryPaise)
+            }
+            drawSummaryRow(config.taxLabel, invoice.taxPaise)
+            if (invoice.tipPaise > 0) drawSummaryRow("Tip", invoice.tipPaise)
+
+            y += 4f
+            drawSummaryRow("GRAND TOTAL", invoice.grandTotalPaise, boldPaint)
+            drawSummaryRow("Paid (${invoice.paymentMethod.ifBlank { "UNPAID" }})", invoice.paidAmountPaise)
+
+            y += 12f
+            bodyPaint.textAlign = Paint.Align.CENTER
+            canvas.drawText(config.billFooter.ifBlank { "Thank you! Visit Again." }, cx, y, bodyPaint)
+
+            doc.finishPage(page)
+            FileOutputStream(outFile).use { doc.writeTo(it) }
+            doc.close()
+            outFile
+        }
+    }
+
+    suspend fun shareInvoicePdf(context: Context, invoice: Invoice, config: OutletConfig) {
         val file = createInvoicePdf(context, invoice, config)
         val uri: Uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val intent = Intent(Intent.ACTION_SEND).apply {
@@ -177,7 +215,7 @@ object InvoicePdfGenerator {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     }
 
-    fun printViaAndroidPrintManager(context: Context, invoice: Invoice, config: OutletConfig) {
+    suspend fun printViaAndroidPrintManager(context: Context, invoice: Invoice, config: OutletConfig) {
         val file = createInvoicePdf(context, invoice, config)
         val printManager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
         val adapter = object : PrintDocumentAdapter() {
