@@ -1,15 +1,20 @@
 package com.yopos.app.util
 
 import android.annotation.SuppressLint
+import android.app.PendingIntent
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.hardware.usb.UsbConstants
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
 import com.yopos.app.data.local.SavedPrinterConfig
 import com.yopos.app.domain.model.Invoice
 import com.yopos.app.domain.model.KotTicket
@@ -40,6 +45,10 @@ class EscPosPrinterManager @Inject constructor(
         (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
     }
 
+    private val usbManager: UsbManager? by lazy {
+        context.getSystemService(Context.USB_SERVICE) as? UsbManager
+    }
+
     @SuppressLint("MissingPermission")
     fun getPairedPrinters(): List<PairedPrinterDevice> {
         val adapter = bluetoothAdapter ?: return emptyList()
@@ -49,6 +58,21 @@ class EscPosPrinterManager @Inject constructor(
                 PairedPrinterDevice(name = it.name ?: "Bluetooth Printer", address = it.address)
             }.orEmpty()
         }.getOrDefault(emptyList())
+    }
+
+    fun getUsbPrinters(): List<PairedPrinterDevice> {
+        val mgr = usbManager ?: return emptyList()
+        return mgr.deviceList.values.mapNotNull { dev ->
+            val hasPrinterIf = (0 until dev.interfaceCount).any { idx ->
+                dev.getInterface(idx).interfaceClass == UsbConstants.USB_CLASS_PRINTER
+            }
+            if (hasPrinterIf || dev.deviceClass == UsbConstants.USB_CLASS_PRINTER) {
+                PairedPrinterDevice(
+                    name = dev.productName ?: "USB Thermal Printer",
+                    address = dev.deviceName
+                )
+            } else null
+        }
     }
 
     suspend fun printInvoice(
@@ -131,16 +155,55 @@ class EscPosPrinterManager @Inject constructor(
     }
 
     private fun sendToPrinter(printer: SavedPrinterConfig, data: ByteArray) {
-        if (printer.mode.equals("NETWORK", ignoreCase = true)) {
-            Socket().use { socket ->
-                socket.connect(InetSocketAddress(printer.address.trim(), printer.port), 5000)
-                socket.getOutputStream().use { out ->
-                    out.write(data)
-                    out.flush()
+        when {
+            printer.mode.equals("NETWORK", ignoreCase = true) -> {
+                Socket().use { socket ->
+                    socket.connect(InetSocketAddress(printer.address.trim(), printer.port), 5000)
+                    socket.getOutputStream().use { out ->
+                        out.write(data)
+                        out.flush()
+                    }
                 }
             }
-        } else {
-            sendBluetoothBytes(printer.address.trim(), data)
+            printer.mode.equals("USB", ignoreCase = true) -> sendUsbBytes(printer.address.trim(), data)
+            else -> sendBluetoothBytes(printer.address.trim(), data)
+        }
+    }
+
+    private fun sendUsbBytes(deviceName: String, data: ByteArray) {
+        val mgr = usbManager ?: error("USB host unavailable")
+        val device: UsbDevice = mgr.deviceList[deviceName]
+            ?: mgr.deviceList.values.firstOrNull()
+            ?: error("USB printer not connected")
+        if (!mgr.hasPermission(device)) {
+            val pi = PendingIntent.getBroadcast(
+                context, 0, Intent("com.yopos.app.USB_PERMISSION"), PendingIntent.FLAG_IMMUTABLE
+            )
+            mgr.requestPermission(device, pi)
+            error("USB permission requested — tap Print again after allowing")
+        }
+        val intf = (0 until device.interfaceCount).map { device.getInterface(it) }
+            .firstOrNull { it.interfaceClass == UsbConstants.USB_CLASS_PRINTER }
+            ?: device.getInterface(0)
+        val endpoint = (0 until intf.endpointCount).map { intf.getEndpoint(it) }
+            .firstOrNull { it.direction == UsbConstants.USB_DIR_OUT }
+            ?: error("USB bulk out endpoint not found")
+        val conn = mgr.openDevice(device) ?: error("Unable to open USB printer")
+        try {
+            conn.claimInterface(intf, true)
+            val chunkSize = 4096
+            var offset = 0
+            while (offset < data.size) {
+                val len = minOf(chunkSize, data.size - offset)
+                val slice = data.copyOfRange(offset, offset + len)
+                conn.bulkTransfer(endpoint, slice, len, 5000)
+                offset += len
+            }
+        } finally {
+            runCatching {
+                conn.releaseInterface(intf)
+                conn.close()
+            }
         }
     }
 

@@ -19,7 +19,9 @@ import javax.inject.Inject
 data class SettingsUiState(
     val menuItems: List<MenuItem> = emptyList(),
     val pairedPrinters: List<PairedPrinterDevice> = emptyList(),
+    val usbPrinters: List<PairedPrinterDevice> = emptyList(),
     val savedPrinter: SavedPrinterConfig = SavedPrinterConfig(),
+    val appLanguage: String = "en",
     val isBusy: Boolean = false,
     val message: String? = null
 )
@@ -45,6 +47,11 @@ class SettingsViewModel @Inject constructor(
                 _uiState.update { it.copy(savedPrinter = printer) }
             }
         }
+        viewModelScope.launch {
+            prefs.appLanguageFlow.collectLatest { lang ->
+                _uiState.update { it.copy(appLanguage = lang) }
+            }
+        }
     }
 
     fun bind(orgId: String, outletId: String) {
@@ -61,7 +68,19 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun refreshPrinters() {
-        _uiState.update { it.copy(pairedPrinters = printerManager.getPairedPrinters()) }
+        _uiState.update {
+            it.copy(
+                pairedPrinters = printerManager.getPairedPrinters(),
+                usbPrinters = printerManager.getUsbPrinters()
+            )
+        }
+    }
+
+    fun setLanguage(langCode: String) {
+        viewModelScope.launch {
+            prefs.setAppLanguage(langCode)
+            _uiState.update { it.copy(message = "Language updated") }
+        }
     }
 
     fun savePrinterConfig(printerCfg: SavedPrinterConfig) {

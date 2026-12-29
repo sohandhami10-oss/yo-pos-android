@@ -44,6 +44,7 @@ import com.yopos.app.presentation.settings.DigitalMenuBoardScreen
 import com.yopos.app.presentation.settings.SettingsScreen
 import com.yopos.app.presentation.staff.StaffAndShiftsScreen
 import com.yopos.app.presentation.superadmin.SuperAdminHostScreen
+import com.yopos.app.presentation.support.SupportScreen
 import com.yopos.app.presentation.tables.TablesScreen
 import com.yopos.app.presentation.waitlist.WaitlistAndReservationsScreen
 
@@ -167,6 +168,13 @@ fun MainScaffold(
                                 color = if (isOnline) YoEmerald else YoWarning
                             )
                         }
+                    }
+
+                    IconButton(onClick = { navigateTo(AppDestination.SUPPORT) }) {
+                        Icon(
+                            imageVector = Icons.Rounded.SupportAgent,
+                            contentDescription = "Help & Support"
+                        )
                     }
 
                     IconButton(onClick = {
@@ -363,7 +371,15 @@ fun MainScaffold(
                             themeMode = themeMode,
                             onSetThemeMode = onSetThemeMode,
                             onOpenDigitalMenuBoard = { navigateTo(AppDestination.DIGITAL_MENU) },
+                            onOpenSupport = { navigateTo(AppDestination.SUPPORT) },
                             onSignOut = onSignOut
+                        )
+                    }
+                    composable(AppDestination.SUPPORT.route) {
+                        SupportScreen(
+                            orgId = session.user.orgId,
+                            outletId = session.activeOutlet?.outletId.orEmpty(),
+                            operator = session.operator
                         )
                     }
                     composable(AppDestination.DIGITAL_MENU.route) {

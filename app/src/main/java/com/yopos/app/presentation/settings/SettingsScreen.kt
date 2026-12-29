@@ -50,6 +50,7 @@ fun SettingsScreen(
     themeMode: ThemeModeOption,
     onSetThemeMode: (ThemeModeOption) -> Unit,
     onOpenDigitalMenuBoard: () -> Unit,
+    onOpenSupport: () -> Unit,
     onSignOut: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
@@ -71,6 +72,7 @@ fun SettingsScreen(
     var showTaxDialog by remember { mutableStateOf(false) }
     var showPrinterSheet by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
+    var showLangDialog by remember { mutableStateOf(false) }
     var showMenuMgrDialog by remember { mutableStateOf(false) }
     var showCfdDialog by remember { mutableStateOf(false) }
 
@@ -203,6 +205,30 @@ fun SettingsScreen(
                 )
             }
 
+            item { SectionLabel("LANGUAGE & SUPPORT") }
+            item {
+                val langLabel = when (state.appLanguage) {
+                    "ne" -> "नेपाली (Nepali)"
+                    "hi" -> "हिन्दी (Hindi)"
+                    else -> "English"
+                }
+                SettingsRowItem(
+                    icon = Icons.Rounded.Language,
+                    accent = YoBlue,
+                    title = "Language",
+                    subtitle = langLabel
+                ) { showLangDialog = true }
+            }
+            item {
+                SettingsRowItem(
+                    icon = Icons.Rounded.SupportAgent,
+                    accent = YoEmerald,
+                    title = "Help & Support",
+                    subtitle = "Diagnostics, Guides & Submit Ticket",
+                    onClick = onOpenSupport
+                )
+            }
+
             item {
                 Spacer(Modifier.height(4.dp))
                 Surface(
@@ -328,7 +354,15 @@ fun SettingsScreen(
     // Complete Add & Configure Thermal Printer Bottom Sheet
     if (showPrinterSheet) {
         val cur = state.savedPrinter
-        var tab by remember(cur) { mutableIntStateOf(if (cur.mode == "NETWORK") 1 else 0) }
+        var tab by remember(cur) {
+            mutableIntStateOf(
+                when (cur.mode) {
+                    "NETWORK" -> 1
+                    "USB" -> 2
+                    else -> 0
+                }
+            )
+        }
         var paperWidth by remember(cur) { mutableStateOf(cur.paperWidth) }
         var autoBill by remember(cur) { mutableStateOf(cur.autoPrintBill) }
         var autoKot by remember(cur) { mutableStateOf(cur.autoPrintKot) }
@@ -385,20 +419,27 @@ fun SettingsScreen(
                     }
                 }
 
-                // Mode Tabs: Bluetooth vs Wi-Fi / LAN
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Mode Tabs: Bluetooth vs Wi-Fi / LAN vs USB OTG
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(
                         selected = tab == 0,
                         onClick = { tab = 0; viewModel.refreshPrinters() },
-                        label = { Text("Bluetooth Printer") },
-                        leadingIcon = { Icon(Icons.Rounded.Bluetooth, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("Bluetooth", style = MaterialTheme.typography.labelSmall) },
+                        leadingIcon = { Icon(Icons.Rounded.Bluetooth, contentDescription = null, modifier = Modifier.size(15.dp)) },
                         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = YoPurple, selectedLabelColor = Color.White)
                     )
                     FilterChip(
                         selected = tab == 1,
                         onClick = { tab = 1 },
-                        label = { Text("Wi-Fi / LAN (IP)") },
-                        leadingIcon = { Icon(Icons.Rounded.Wifi, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("Wi-Fi / LAN", style = MaterialTheme.typography.labelSmall) },
+                        leadingIcon = { Icon(Icons.Rounded.Wifi, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = YoPurple, selectedLabelColor = Color.White)
+                    )
+                    FilterChip(
+                        selected = tab == 2,
+                        onClick = { tab = 2; viewModel.refreshPrinters() },
+                        label = { Text("USB OTG", style = MaterialTheme.typography.labelSmall) },
+                        leadingIcon = { Icon(Icons.Rounded.Usb, contentDescription = null, modifier = Modifier.size(15.dp)) },
                         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = YoPurple, selectedLabelColor = Color.White)
                     )
                 }
@@ -505,7 +546,7 @@ fun SettingsScreen(
                             }
                         }
                     }
-                } else {
+                } else if (tab == 1) {
                     Text("Add Wi-Fi / LAN ESC/POS Printer", fontWeight = FontWeight.Bold)
                     OutlinedTextField(value = netName, onValueChange = { netName = it }, label = { Text("Printer Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -532,9 +573,78 @@ fun SettingsScreen(
                     ) {
                         Text("Save Network Printer")
                     }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Connected USB Printers", fontWeight = FontWeight.Bold)
+                        TextButton(onClick = { viewModel.refreshPrinters() }) { Text("Scan USB") }
+                    }
+                    if (state.usbPrinters.isEmpty()) {
+                        Text(
+                            "No USB thermal printer detected. Connect your thermal printer via USB OTG cable and tap 'Scan USB'.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        state.usbPrinters.forEach { dev ->
+                            val isSelected = cur.mode == "USB" && cur.address == dev.address
+                            Surface(
+                                onClick = {
+                                    viewModel.savePrinterConfig(
+                                        SavedPrinterConfig(
+                                            mode = "USB",
+                                            name = dev.name,
+                                            address = dev.address,
+                                            paperWidth = paperWidth,
+                                            autoPrintBill = autoBill,
+                                            autoPrintKot = autoKot
+                                        )
+                                    )
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isSelected) YoPurple.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
+                                border = if (isSelected) BorderStroke(1.5.dp, YoPurple) else null,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(dev.name, fontWeight = FontWeight.Bold)
+                                        Text(dev.address, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Text(if (isSelected) "DEFAULT ✓" else "Select", color = YoPurpleLight, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+
+    if (showLangDialog) {
+        AlertDialog(
+            onDismissRequest = { showLangDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Select Language") },
+            text = {
+                Column {
+                    listOf("en" to "English", "ne" to "नेपाली (Nepali)", "hi" to "हिन्दी (Hindi)").forEach { (code, label) ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = state.appLanguage == code, onClick = { viewModel.setLanguage(code); showLangDialog = false })
+                            Text(label)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showLangDialog = false }) { Text("Close") } }
+        )
     }
 
     if (showThemeDialog) {

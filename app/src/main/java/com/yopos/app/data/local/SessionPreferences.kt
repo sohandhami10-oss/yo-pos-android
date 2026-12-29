@@ -51,6 +51,7 @@ class SessionPreferences @Inject constructor(
         val PRINTER_PAPER_WIDTH = stringPreferencesKey("printer_paper_width")
         val AUTO_PRINT_BILL = booleanPreferencesKey("auto_print_bill")
         val AUTO_PRINT_KOT = booleanPreferencesKey("auto_print_kot")
+        val APP_LANGUAGE = stringPreferencesKey("app_language")
 
         fun userLastOutletKey(orgId: String, uid: String) =
             stringPreferencesKey("last_outlet_${orgId}_${uid}")
@@ -64,6 +65,7 @@ class SessionPreferences @Inject constructor(
     val privacyModeFlow: Flow<Boolean> = context.dataStore.data.map { it[Keys.PRIVACY_MODE] ?: false }
     val quickLockPinFlow: Flow<String> = context.dataStore.data.map { it[Keys.QUICK_LOCK_PIN] ?: "0000" }
     val pinLockoutUntilFlow: Flow<Long> = context.dataStore.data.map { it[Keys.PIN_LOCKOUT_UNTIL_MS] ?: 0L }
+    val appLanguageFlow: Flow<String> = context.dataStore.data.map { it[Keys.APP_LANGUAGE] ?: "en" }
 
     val savedPrinterFlow: Flow<SavedPrinterConfig> = context.dataStore.data.map { prefs ->
         SavedPrinterConfig(
@@ -130,5 +132,9 @@ class SessionPreferences @Inject constructor(
             prefs[Keys.AUTO_PRINT_BILL] = cfg.autoPrintBill
             prefs[Keys.AUTO_PRINT_KOT] = cfg.autoPrintKot
         }
+    }
+
+    suspend fun setAppLanguage(langCode: String) {
+        context.dataStore.edit { it[Keys.APP_LANGUAGE] = langCode }
     }
 }

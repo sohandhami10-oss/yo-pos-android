@@ -31,6 +31,7 @@ enum class AppDestination(
     SETTINGS("settings", "view-settings", "Settings", Icons.Rounded.Settings),
     CFD("cfd", "view-cfd", "Customer Display", Icons.Rounded.Tv),
     DIGITAL_MENU("digital_menu", "view-digital-menu", "Menu Board", Icons.Rounded.MenuBook, "digitalMenuBoard"),
+    SUPPORT("support", "view-support", "Help & Support", Icons.Rounded.SupportAgent),
 
     // Super Admin Modules
     SA_DASHBOARD("sa_dashboard", "view-sa-dashboard", "All Outlets", Icons.Rounded.Hub, isSuperAdminOnly = true),
@@ -53,7 +54,7 @@ enum class AppDestination(
         ): List<AppDestination> = entries.filter { dest ->
             dest !in primaryBottomTabs &&
                 (!dest.isSuperAdminOnly || role == UserRole.SUPER_ADMIN) &&
-                (dest.isSuperAdminOnly || dest == CFD || dest == DIGITAL_MENU || RolePermissions.canAccessView(role, dest.viewId)) &&
+                (dest.isSuperAdminOnly || dest == CFD || dest == DIGITAL_MENU || dest == SUPPORT || RolePermissions.canAccessView(role, dest.viewId)) &&
                 (dest.featureFlagKey == null || featureFlags[dest.featureFlagKey] != false)
         }
     }
