@@ -43,7 +43,7 @@ interface PosDao {
     @Query("SELECT * FROM orders WHERE outletId = :outletId ORDER BY updatedAtMs DESC")
     fun observeOpenOrders(outletId: String): Flow<List<OrderEntity>>
 
-    @Query("SELECT * FROM orders WHERE outletId = :outletId AND table = :tableName LIMIT 1")
+    @Query("SELECT * FROM orders WHERE outletId = :outletId AND `table` = :tableName LIMIT 1")
     fun observeOrderForTable(outletId: String, tableName: String): Flow<OrderEntity?>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -55,7 +55,7 @@ interface PosDao {
     @Query("DELETE FROM orders WHERE outletId = :outletId")
     suspend fun clearOrders(outletId: String)
 
-    @Query("DELETE FROM orders WHERE outletId = :outletId AND table = :tableName")
+    @Query("DELETE FROM orders WHERE outletId = :outletId AND `table` = :tableName")
     suspend fun deleteOrderForTable(outletId: String, tableName: String)
 
     // KOT Tickets
