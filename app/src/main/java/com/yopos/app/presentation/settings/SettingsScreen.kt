@@ -297,10 +297,13 @@ fun SettingsScreen(
         var gstin by remember { mutableStateOf(config.gstin) }
         var address by remember { mutableStateOf(config.address) }
         var upiVpa by remember { mutableStateOf(config.upiVpa) }
+        var ratingQrUrl by remember { mutableStateOf(config.ratingQrUrl) }
+        var showPaymentQr by remember { mutableStateOf(config.showPaymentQrOnBill) }
+        var showRatingQr by remember { mutableStateOf(config.showRatingQrOnPaidBill) }
         AlertDialog(
             onDismissRequest = { showOutletDialog = false },
             containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("Outlet, Bill Logo & UPI") },
+            title = { Text("Outlet, Bill Logo, UPI & QR") },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -332,7 +335,22 @@ fun SettingsScreen(
                     }
                     OutlinedTextField(value = gstin, onValueChange = { gstin = it }, label = { Text("GSTIN") }, singleLine = true)
                     OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address") }, singleLine = true)
-                    OutlinedTextField(value = upiVpa, onValueChange = { upiVpa = it }, label = { Text("UPI VPA") }, singleLine = true)
+                    OutlinedTextField(value = upiVpa, onValueChange = { upiVpa = it }, label = { Text("UPI VPA (Payment QR)") }, singleLine = true)
+                    OutlinedTextField(
+                        value = ratingQrUrl,
+                        onValueChange = { ratingQrUrl = it },
+                        label = { Text("Rating / Google Review URL (Optional)") },
+                        placeholder = { Text("https://g.page/r/... (auto-generated if blank)") },
+                        singleLine = true
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = showPaymentQr, onCheckedChange = { showPaymentQr = it })
+                        Text("Show Payment UPI QR on Unpaid Bills")
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = showRatingQr, onCheckedChange = { showRatingQr = it })
+                        Text("Show 5-Star Rating QR on Paid Bills")
+                    }
                 }
             },
             confirmButton = {
@@ -344,7 +362,10 @@ fun SettingsScreen(
                             "showLogoOnBill" to showLogo,
                             "gstin" to gstin.trim(),
                             "address" to address.trim(),
-                            "upiVpa" to upiVpa.trim()
+                            "upiVpa" to upiVpa.trim(),
+                            "ratingQrUrl" to ratingQrUrl.trim(),
+                            "showPaymentQrOnBill" to showPaymentQr,
+                            "showRatingQrOnPaidBill" to showRatingQr
                         )
                     )
                     showOutletDialog = false

@@ -6,8 +6,10 @@ import android.net.Uri
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import com.yopos.app.domain.model.BillStatus
 import com.yopos.app.domain.model.Invoice
 import com.yopos.app.domain.model.OutletConfig
+import java.net.URLEncoder
 import java.util.Locale
 
 data class UpiPayload(
@@ -16,6 +18,19 @@ data class UpiPayload(
     val merchantName: String,
     val amountRupees: String,
     val transactionNote: String
+)
+
+enum class BillQrMode {
+    PAYMENT,
+    RATING
+}
+
+data class BillQrInfo(
+    val mode: BillQrMode,
+    val title: String,
+    val subtitle: String,
+    val content: String,
+    val badgeText: String
 )
 
 object UpiQrGenerator {
@@ -48,6 +63,41 @@ object UpiQrGenerator {
             amountRupees = amountStr,
             transactionNote = tn
         )
+    }
+
+    fun buildRatingPayload(invoice: Invoice, config: OutletConfig): String {
+        val custom = config.ratingQrUrl.trim()
+        if (custom.isNotBlank()) return custom
+        val outlet = URLEncoder.encode(config.resName.ifBlank { "YO POS" }, "UTF-8")
+        val bill = URLEncoder.encode(invoice.invoiceNumber.ifBlank { invoice.id }, "UTF-8")
+        return "https://yopos.app/rate?outlet=$outlet&bill=$bill"
+    }
+
+    fun resolveBillQr(invoice: Invoice, config: OutletConfig): BillQrInfo? {
+        return when (invoice.status) {
+            BillStatus.PAID -> {
+                if (!config.showRatingQrOnPaidBill) return null
+                BillQrInfo(
+                    mode = BillQrMode.RATING,
+                    title = "RATE YOUR EXPERIENCE",
+                    subtitle = "Scan to share your 5-star feedback!",
+                    content = buildRatingPayload(invoice, config),
+                    badgeText = "PAID IN FULL"
+                )
+            }
+            BillStatus.VOIDED_REOPENED -> null
+            else -> {
+                if (!config.showPaymentQrOnBill || !config.upiQrEnabled) return null
+                val upi = buildUpiPayload(invoice, config) ?: return null
+                BillQrInfo(
+                    mode = BillQrMode.PAYMENT,
+                    title = "SCAN & PAY (UPI)",
+                    subtitle = "${upi.vpa} | Rs.${upi.amountRupees}",
+                    content = upi.uri,
+                    badgeText = "DUE Rs.${upi.amountRupees}"
+                )
+            }
+        }
     }
 
     fun generateQrBitmap(content: String, sizePx: Int = 512): Bitmap? = runCatching {

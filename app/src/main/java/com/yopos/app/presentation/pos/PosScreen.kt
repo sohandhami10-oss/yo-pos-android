@@ -16,8 +16,10 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.*
@@ -31,6 +33,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,7 +43,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.yopos.app.domain.model.*
 import com.yopos.app.domain.usecase.BusinessRules
+import com.yopos.app.presentation.common.components.BillQrCard
 import com.yopos.app.presentation.common.theme.*
+import com.yopos.app.util.InvoicePdfGenerator
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -643,5 +649,100 @@ fun PosScreen(
             },
             dismissButton = { TextButton(onClick = { modifierPickerItem = null }) { Text("Cancel") } }
         )
+    }
+
+    // Immediate Generated Bill Preview Sheet with Payment UPI QR
+    state.lastGeneratedInvoice?.let { genInv ->
+        val context = LocalContext.current
+        val coroutineScope = rememberCoroutineScope()
+        ModalBottomSheet(
+            onDismissRequest = viewModel::dismissGeneratedBill,
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "Bill Generated",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = YoEmerald,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${genInv.invoiceNumber} • ${genInv.table ?: genInv.channel.label}",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                    Text(
+                        text = BusinessRules.formatCurrency(genInv.grandTotalPaise, curr),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = YoWarning
+                    )
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                // Embedded Dynamic Payment UPI QR Code
+                BillQrCard(invoice = genInv, config = config)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = { viewModel.printGeneratedInvoice(genInv) },
+                        colors = ButtonDefaults.buttonColors(containerColor = YoPurple),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1.2f)
+                            .height(48.dp)
+                    ) {
+                        Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Print Bill", fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = viewModel::dismissGeneratedBill,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(0.8f)
+                            .height(48.dp)
+                    ) {
+                        Text("Done", fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AssistChip(
+                        onClick = {
+                            coroutineScope.launch { InvoicePdfGenerator.shareInvoicePdf(context, genInv, config) }
+                        },
+                        label = { Text("Share PDF") },
+                        leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                    )
+                    AssistChip(
+                        onClick = { InvoicePdfGenerator.shareWhatsAppText(context, genInv, config) },
+                        label = { Text("WhatsApp") },
+                        leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                    )
+                }
+            }
+        }
     }
 }

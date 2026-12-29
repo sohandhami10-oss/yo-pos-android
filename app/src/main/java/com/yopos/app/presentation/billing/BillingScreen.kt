@@ -33,6 +33,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.yopos.app.domain.model.*
 import com.yopos.app.domain.usecase.BusinessRules
+import com.yopos.app.presentation.common.components.BillQrCard
 import com.yopos.app.presentation.common.theme.*
 import com.yopos.app.util.InvoicePdfGenerator
 import com.yopos.app.util.UpiQrGenerator
@@ -75,6 +76,17 @@ fun BillingScreen(
         }
     }
 
+    val openCount = remember(state.invoices) {
+        state.invoices.count { it.status != BillStatus.PAID && it.status != BillStatus.VOIDED_REOPENED }
+    }
+    val totalDuePaise = remember(state.invoices) {
+        state.invoices.filter { it.status != BillStatus.PAID && it.status != BillStatus.VOIDED_REOPENED }
+            .sumOf { it.remainingPaise.takeIf { r -> r > 0 } ?: it.grandTotalPaise }
+    }
+    val paidCount = remember(state.invoices) {
+        state.invoices.count { it.status == BillStatus.PAID }
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) }
@@ -87,6 +99,50 @@ fun BillingScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text("Orders & Billing", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        Text("Open Bills", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("$openCount", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = YoWarning)
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.weight(1.3f)
+                ) {
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        Text("Pending Due", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            BusinessRules.formatCurrency(totalDuePaise, config.currency),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = YoPurpleLight
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        Text("Paid", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("$paidCount", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = YoEmerald)
+                    }
+                }
+            }
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(BillFilter.entries) { f ->
@@ -321,6 +377,9 @@ fun BillingScreen(
                         Text("Due: ${BusinessRules.formatCurrency(inv.remainingPaise, config.currency)}", color = YoCrimson, fontWeight = FontWeight.Bold)
                     }
                 }
+
+                // Dynamic Payment QR (unpaid/partial) -> 5-Star Rating QR (paid)
+                BillQrCard(invoice = inv, config = config)
 
                 // Print Bill & Pay Now CTA row (matching reference Billing UI)
                 Row(

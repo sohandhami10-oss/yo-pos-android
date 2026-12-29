@@ -50,6 +50,7 @@ data class PosUiState(
     val upsellItems: List<MenuItem> = emptyList(),
     val isSendingKot: Boolean = false,
     val isGeneratingBill: Boolean = false,
+    val lastGeneratedInvoice: Invoice? = null,
     val toastMessage: String? = null
 )
 
@@ -507,6 +508,7 @@ class PosViewModel @Inject constructor(
                     it.copy(
                         isGeneratingBill = false,
                         activeOrder = Order(outletId = currentOutletId, channel = OrderChannel.DINE_IN),
+                        lastGeneratedInvoice = inv,
                         toastMessage = if (networkMonitor.isOnline()) {
                             "Bill ${inv.invoiceNumber} generated$kotNote"
                         } else {
@@ -519,6 +521,26 @@ class PosViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(isGeneratingBill = false, toastMessage = err.message ?: "Bill generation failed")
                 }
+            }
+        }
+    }
+
+    fun dismissGeneratedBill() {
+        _uiState.update { it.copy(lastGeneratedInvoice = null) }
+    }
+
+    fun printGeneratedInvoice(invoice: Invoice) {
+        viewModelScope.launch {
+            val savedPrinter = sessionPreferences.savedPrinterFlow.first()
+            if (!savedPrinter.isConfigured) {
+                showToast("Configure a thermal printer in Settings first")
+                return@launch
+            }
+            val res = printerManager.printInvoice(savedPrinter, invoice, currentConfig)
+            res.onSuccess {
+                showToast("Bill ${invoice.invoiceNumber} printed with QR")
+            }.onFailure { err ->
+                showToast(err.message ?: "Print failed")
             }
         }
     }

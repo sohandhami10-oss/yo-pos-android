@@ -51,6 +51,8 @@ object InvoicePdfGenerator {
         val logoBmp = if (config.showLogoOnBill && config.logoUrl.isNotBlank()) {
             fetchLogoBitmap(config.logoUrl)
         } else null
+        val qrInfo = UpiQrGenerator.resolveBillQr(invoice, config)
+        val qrBmp = qrInfo?.let { UpiQrGenerator.generateQrBitmap(it.content, 240) }
 
         return withContext(Dispatchers.IO) {
             val dir = File(context.cacheDir, "invoices").apply { mkdirs() }
@@ -59,7 +61,8 @@ object InvoicePdfGenerator {
 
             val pageWidth = 300
             val logoExtraH = if (logoBmp != null) 62 else 0
-            val estimatedHeight = (380 + logoExtraH + invoice.items.size * 22).coerceAtLeast(440)
+            val qrExtraH = if (qrBmp != null) 148 else 0
+            val estimatedHeight = (390 + logoExtraH + qrExtraH + invoice.items.size * 22).coerceAtLeast(450)
 
             val doc = PdfDocument()
             val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, estimatedHeight, 1).create()
@@ -165,8 +168,28 @@ object InvoicePdfGenerator {
             y += 4f
             drawSummaryRow("GRAND TOTAL", invoice.grandTotalPaise, boldPaint)
             drawSummaryRow("Paid (${invoice.paymentMethod.ifBlank { "UNPAID" }})", invoice.paidAmountPaise)
+            if (invoice.remainingPaise > 0) {
+                drawSummaryRow("Balance Due", invoice.remainingPaise, boldPaint)
+            }
 
-            y += 12f
+            if (qrInfo != null && qrBmp != null) {
+                y += 8f
+                canvas.drawLine(12f, y, pageWidth - 12f, y, linePaint)
+                y += 14f
+                boldPaint.textAlign = Paint.Align.CENTER
+                canvas.drawText(qrInfo.title, cx, y, boldPaint)
+                y += 8f
+                val qrSize = 96f
+                val qrRect = RectF(cx - qrSize / 2f, y, cx + qrSize / 2f, y + qrSize)
+                canvas.drawBitmap(qrBmp, null, qrRect, null)
+                y += qrSize + 12f
+                bodyPaint.textAlign = Paint.Align.CENTER
+                canvas.drawText(qrInfo.subtitle.take(42), cx, y, bodyPaint)
+                boldPaint.textAlign = Paint.Align.LEFT
+                y += 8f
+            }
+
+            y += 10f
             bodyPaint.textAlign = Paint.Align.CENTER
             canvas.drawText(config.billFooter.ifBlank { "Thank you! Visit Again." }, cx, y, bodyPaint)
 

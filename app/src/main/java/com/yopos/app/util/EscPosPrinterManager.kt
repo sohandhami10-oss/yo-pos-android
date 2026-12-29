@@ -427,7 +427,27 @@ class EscPosPrinterManager @Inject constructor(
         text("TOTAL ($curr)".padEnd(nameCol) + BusinessRules.toRupeesString(invoice.grandTotalPaise).padStart(amtCol))
         cmd(0x1B, 0x45, 0x00)
         text("Paid (${invoice.paymentMethod.ifBlank { "UNPAID" }})".padEnd(nameCol) + BusinessRules.toRupeesString(invoice.paidAmountPaise).padStart(amtCol))
+        if (invoice.remainingPaise > 0) {
+            text("Balance Due".padEnd(nameCol) + BusinessRules.toRupeesString(invoice.remainingPaise).padStart(amtCol))
+        }
         text("-".repeat(lineLen))
+
+        val qrInfo = UpiQrGenerator.resolveBillQr(invoice, config)
+        val qrBmp = qrInfo?.let {
+            UpiQrGenerator.generateQrBitmap(it.content, if (is58mm) 168 else 208)
+        }
+        if (qrInfo != null && qrBmp != null) {
+            cmd(0x1B, 0x61, 0x01, 0x1B, 0x45, 0x01)
+            text(qrInfo.title)
+            cmd(0x1B, 0x45, 0x00)
+            out.write(bitmapToEscPosRaster(qrBmp, if (is58mm) 168 else 208, 208))
+            out.write(0x0A)
+            cmd(0x1B, 0x40)
+            cmd(0x1B, 0x61, 0x01)
+            text(qrInfo.subtitle.take(lineLen))
+            text("-".repeat(lineLen))
+        }
+
         cmd(0x1B, 0x61, 0x01)
         text(config.billFooter.ifBlank { "Thank you! Visit Again." })
         text("\n\n\n")
