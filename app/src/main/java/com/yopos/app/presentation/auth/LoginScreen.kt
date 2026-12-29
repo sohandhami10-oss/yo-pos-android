@@ -1,5 +1,7 @@
 package com.yopos.app.presentation.auth
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -10,8 +12,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Restaurant
-import androidx.compose.material.icons.rounded.RoomService
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.*
@@ -22,7 +22,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -30,6 +32,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yopos.app.R
 import com.yopos.app.presentation.common.YoPosWordmark
 import com.yopos.app.presentation.common.theme.YoPurple
 import com.yopos.app.presentation.common.theme.YoPurpleDeep
@@ -54,7 +57,7 @@ fun LoginScreen(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF140E2E),
+                        Color(0xFF0E1424),
                         MaterialTheme.colorScheme.background,
                         MaterialTheme.colorScheme.background
                     )
@@ -78,18 +81,28 @@ fun LoginScreen(
             // Brand Header
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.RoomService,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.size(52.dp)
-                )
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = Color(0xFF101724),
+                    border = BorderStroke(1.dp, Color(0xFF1E293B)),
+                    shadowElevation = 8.dp,
+                    modifier = Modifier.size(92.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.yopos_brand_logo),
+                        contentDescription = "YO POS Logo",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(10.dp)
+                    )
+                }
                 YoPosWordmark(
-                    textStyle = MaterialTheme.typography.headlineLarge.copy(fontSize = 34.sp)
+                    textStyle = MaterialTheme.typography.headlineLarge.copy(fontSize = 32.sp)
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(2.dp))
                 Text(
                     text = "Welcome Back!",
                     style = MaterialTheme.typography.headlineMedium,
