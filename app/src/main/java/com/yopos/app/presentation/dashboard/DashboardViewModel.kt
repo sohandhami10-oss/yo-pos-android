@@ -27,12 +27,14 @@ enum class DateRangePreset(val label: String) {
 data class TopSellingItem(
     val name: String,
     val qty: Int,
-    val revenuePaise: Long
+    val revenuePaise: Long,
+    val category: String = "Popular"
 )
 
 data class TrendBucket(
     val label: String,
-    val revenuePaise: Long
+    val revenuePaise: Long,
+    val isCurrent: Boolean = false
 )
 
 data class DashboardUiState(
@@ -40,14 +42,20 @@ data class DashboardUiState(
     val revenuePaise: Long = 0L,
     val taxPaise: Long = 0L,
     val paidTickets: Int = 0,
+    val avgTicketPaise: Long = 0L,
     val openBillsCount: Int = 0,
+    val openBalancePaise: Long = 0L,
     val activeTablesCount: Int = 0,
+    val totalTablesCount: Int = 0,
+    val lowStockCount: Int = 0,
     val kdsNewCount: Int = 0,
     val kdsActiveCount: Int = 0,
     val kdsReadyCount: Int = 0,
     val trendBuckets: List<TrendBucket> = emptyList(),
     val topItems: List<TopSellingItem> = emptyList(),
     val waitlistActive: List<WaitlistEntry> = emptyList(),
+    val waitlistWaitingCount: Int = 0,
+    val waitlistNotifiedCount: Int = 0,
     val recentFeedback: List<FeedbackEntry> = emptyList(),
     val avgRating: Double = 0.0,
     val onShiftStaff: List<AttendanceRecord> = emptyList(),
@@ -73,6 +81,7 @@ class DashboardViewModel @Inject constructor(
     private var observeJob: Job? = null
     private var customStartMs: Long = 0L
     private var customEndMs: Long = 0L
+    private var itemCategoryLookup: Map<String, String> = emptyMap()
 
     fun bind(orgId: String, outletId: String) {
         if (currentOrgId == orgId && currentOutletId == outletId && observeJob != null) return
@@ -87,24 +96,51 @@ class DashboardViewModel @Inject constructor(
                 posRepo.observeTables(outletId),
                 opsRepo.observeActiveKots(outletId),
                 opsRepo.observeWaitlist(outletId),
-                analyticsRepo.observeFeedback(orgId, outletId)
-            ) { invoices, tables, kots, waitlist, feedback ->
-                val openBills = invoices.count {
+                analyticsRepo.observeFeedback(orgId, outletId),
+                posRepo.observeMenuItems(outletId)
+            ) { values ->
+                @Suppress("UNCHECKED_CAST")
+                val invoices = values[0] as List<Invoice>
+                @Suppress("UNCHECKED_CAST")
+                val tables = values[1] as List<TableInfo>
+                @Suppress("UNCHECKED_CAST")
+                val kots = values[2] as List<KotTicket>
+                @Suppress("UNCHECKED_CAST")
+                val waitlist = values[3] as List<WaitlistEntry>
+                @Suppress("UNCHECKED_CAST")
+                val feedback = values[4] as List<FeedbackEntry>
+                @Suppress("UNCHECKED_CAST")
+                val menuItems = values[5] as List<MenuItem>
+
+                itemCategoryLookup = menuItems.associate { it.name to it.category.ifBlank { "Menu" } }
+                val lowStock = menuItems.count { it.trackStock && it.stockQty <= it.lowStockThreshold }
+
+                val openInvoices = invoices.filter {
                     it.status == BillStatus.UNPAID || it.status == BillStatus.PARTIALLY_PAID || it.status == BillStatus.PENDING
+                }
+                val openBalance = openInvoices.sumOf {
+                    it.remainingPaise.takeIf { r -> r > 0 } ?: it.grandTotalPaise
                 }
                 val activeTables = tables.count {
                     it.status == TableStatus.OCCUPIED || it.status == TableStatus.BILL_PRINTED
                 }
-                val wlActive = waitlist.filter { it.status == "WAITING" || it.status == "NOTIFIED" }
+                val waitingList = waitlist.filter { it.status == "WAITING" }
+                val notifiedList = waitlist.filter { it.status == "NOTIFIED" }
+                val wlActive = (waitingList + notifiedList).sortedBy { it.createdAtMs }
                 val avg = if (feedback.isNotEmpty()) feedback.map { it.rating }.average() else 0.0
                 _uiState.update {
                     it.copy(
-                        openBillsCount = openBills,
+                        openBillsCount = openInvoices.size,
+                        openBalancePaise = openBalance,
                         activeTablesCount = activeTables,
+                        totalTablesCount = tables.size,
+                        lowStockCount = lowStock,
                         kdsNewCount = kots.count { k -> k.status == KotStatus.NEW },
                         kdsActiveCount = kots.count { k -> k.status == KotStatus.PREPARING },
                         kdsReadyCount = kots.count { k -> k.status == KotStatus.READY },
                         waitlistActive = wlActive,
+                        waitlistWaitingCount = waitingList.size,
+                        waitlistNotifiedCount = notifiedList.size,
                         recentFeedback = feedback.take(5),
                         avgRating = avg
                     )
@@ -129,6 +165,10 @@ class DashboardViewModel @Inject constructor(
         viewModelScope.launch { prefs.setPrivacyMode(!privacyMode.value) }
     }
 
+    fun refresh() {
+        selectRange(_uiState.value.rangePreset)
+    }
+
     fun selectRange(preset: DateRangePreset, startMs: Long? = null, endMs: Long? = null) {
         if (preset == DateRangePreset.CUSTOM && startMs != null && endMs != null) {
             customStartMs = startMs
@@ -143,6 +183,7 @@ class DashboardViewModel @Inject constructor(
 
             val revenue = paid.sumOf { if (it.status == BillStatus.PAID) it.grandTotalPaise else it.paidAmountPaise }
             val tax = paid.sumOf { it.taxPaise }
+            val avgTicket = if (paid.isNotEmpty()) revenue / paid.size else 0L
 
             val itemMap = linkedMapOf<String, Pair<Int, Long>>()
             paid.forEach { inv ->
@@ -152,27 +193,44 @@ class DashboardViewModel @Inject constructor(
                 }
             }
             val top = itemMap.entries
-                .map { TopSellingItem(it.key, it.value.first, it.value.second) }
+                .map {
+                    TopSellingItem(
+                        name = it.key,
+                        qty = it.value.first,
+                        revenuePaise = it.value.second,
+                        category = itemCategoryLookup[it.key] ?: "Popular"
+                    )
+                }
                 .sortedByDescending { it.revenuePaise }
-                .take(5)
+                .take(4)
 
-            val fmt = if (preset == DateRangePreset.TODAY || preset == DateRangePreset.YESTERDAY) {
-                SimpleDateFormat("HH:00", Locale.US)
+            val isHourly = preset == DateRangePreset.TODAY || preset == DateRangePreset.YESTERDAY
+            val fmt = if (isHourly) {
+                SimpleDateFormat("ha", Locale.US)
             } else {
                 SimpleDateFormat("dd MMM", Locale.US)
             }
             val bucketMap = linkedMapOf<String, Long>()
             paid.sortedBy { it.timestampMs }.forEach { inv ->
-                val key = fmt.format(Date(inv.timestampMs))
+                val raw = fmt.format(Date(inv.timestampMs)).lowercase(Locale.US)
+                val key = if (isHourly) raw.replace("am", "a").replace("pm", "p") else raw
                 bucketMap[key] = (bucketMap[key] ?: 0L) + inv.grandTotalPaise
             }
-            val buckets = bucketMap.entries.map { TrendBucket(it.key, it.value) }.takeLast(8)
+            val rawBuckets = bucketMap.entries.map { TrendBucket(it.key, it.value) }.takeLast(8)
+            val buckets = if (rawBuckets.isNotEmpty() && preset == DateRangePreset.TODAY) {
+                rawBuckets.mapIndexed { idx, b ->
+                    if (idx == rawBuckets.lastIndex) b.copy(label = "Now", isCurrent = true) else b
+                }
+            } else {
+                rawBuckets
+            }
 
             _uiState.update {
                 it.copy(
                     revenuePaise = revenue,
                     taxPaise = tax,
                     paidTickets = paid.size,
+                    avgTicketPaise = avgTicket,
                     topItems = top,
                     trendBuckets = buckets,
                     isLoading = false
