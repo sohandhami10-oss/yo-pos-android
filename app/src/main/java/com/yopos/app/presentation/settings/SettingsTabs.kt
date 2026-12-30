@@ -73,15 +73,20 @@ fun BrandingCoreTab(
             "hi" -> "Hindi (हिन्दी)"
             else -> "English"
         }
-        SettingDropdown("App Language", langLabel, listOf("English", "Nepali (नेपाली)", "Hindi (हिन्दी)")) { sel ->
-            onSetLanguage(
-                when {
-                    sel.startsWith("Nepali") -> "ne"
-                    sel.startsWith("Hindi") -> "hi"
-                    else -> "en"
-                }
-            )
-        }
+        SettingDropdown(
+            label = "App Language",
+            selected = langLabel,
+            options = listOf("English", "Nepali (नेपाली)", "Hindi (हिन्दी)"),
+            onSelected = { sel ->
+                onSetLanguage(
+                    when {
+                        sel.startsWith("Nepali") -> "ne"
+                        sel.startsWith("Hindi") -> "hi"
+                        else -> "en"
+                    }
+                )
+            }
+        )
     }
 
     SettingSectionCard("Currency & Invoice Format", Icons.Rounded.Receipt, accent = YoEmerald) {
@@ -319,16 +324,15 @@ fun HardwarePrintersTab(
     var paperWidth by remember(saved.paperWidth) { mutableStateOf(saved.paperWidth.ifBlank { "80mm" }) }
     var autoBill by remember(saved.autoPrintBill) { mutableStateOf(saved.autoPrintBill) }
     var autoKot by remember(saved.autoPrintKot) { mutableStateOf(saved.autoPrintKot) }
-    var openDrawer by remember(saved.openCashDrawer) { mutableStateOf(saved.openCashDrawer) }
-    var tcpHost by remember(saved.tcpHost) { mutableStateOf(saved.tcpHost) }
-    var tcpPort by remember(saved.tcpPort) { mutableStateOf(saved.tcpPort.toString()) }
+    var tcpHost by remember(saved.address, saved.mode) { mutableStateOf(if (saved.mode == "NETWORK") saved.address else "") }
+    var tcpPort by remember(saved.port) { mutableStateOf(saved.port.toString()) }
 
     SettingSectionCard("Thermal Printer Setup", Icons.Rounded.Print, accent = YoBlue, subtitle = if (saved.isConfigured) "Connected: ${saved.name.ifBlank { saved.address }}" else "No default printer saved") {
         SettingDropdown("Default Printer Mode", mode, listOf("BLUETOOTH", "USB", "NETWORK", "NONE"), { mode = it })
         SettingDropdown("Paper Width", paperWidth, listOf("80mm", "58mm"), { paperWidth = it })
         SettingSwitch("Auto-Print Bill on Generate", autoBill, { autoBill = it })
         SettingSwitch("Auto-Print KOT on Send Order", autoKot, { autoKot = it })
-        SettingSwitch("Open Cash Drawer After Print", openDrawer, { openDrawer = it })
+        SettingSwitch("Open Cash Drawer on Cash Payment", state.draftConfig.openDrawerOnCash, { v -> viewModel.updateDraft { it.copy(openDrawerOnCash = v) } })
         SettingSwitch("Auto-Reconnect Printer", state.draftConfig.autoReconnectPrinter, { v -> viewModel.updateDraft { it.copy(autoReconnectPrinter = v) } })
 
         if (mode == "NETWORK") {
@@ -340,9 +344,13 @@ fun HardwarePrintersTab(
                 onClick = {
                     viewModel.savePrinterConfig(
                         SavedPrinterConfig(
-                            mode = "NETWORK", name = "LAN $tcpHost", address = tcpHost,
-                            tcpHost = tcpHost.trim(), tcpPort = tcpPort.toIntOrNull() ?: 9100,
-                            paperWidth = paperWidth, autoPrintBill = autoBill, autoPrintKot = autoKot, openCashDrawer = openDrawer
+                            mode = "NETWORK",
+                            name = "LAN ${tcpHost.trim()}",
+                            address = tcpHost.trim(),
+                            port = tcpPort.toIntOrNull() ?: 9100,
+                            paperWidth = paperWidth,
+                            autoPrintBill = autoBill,
+                            autoPrintKot = autoKot
                         )
                     )
                 },

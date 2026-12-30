@@ -34,8 +34,8 @@ fun DigitalMenuBoardScreen(
 ) {
     KeepScreenOn(enabled = true)
 
-    LaunchedEffect(orgId, outletId) {
-        viewModel.bind(orgId, outletId)
+    LaunchedEffect(orgId, outletId, config) {
+        viewModel.bind(orgId, outletId, config)
     }
 
     val state by viewModel.uiState.collectAsStateWithLifecycle()
