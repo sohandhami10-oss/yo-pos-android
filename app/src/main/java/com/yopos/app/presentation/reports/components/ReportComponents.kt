@@ -16,6 +16,7 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -113,14 +114,16 @@ fun ReportSummaryGrid(
     taxLabel: String,
     isWide: Boolean
 ) {
-    val cards = listOf(
-        Triple("Total Revenue", BusinessRules.formatCurrency(report.grossRevenuePaise, currency), Icons.Rounded.AccountBalanceWallet to YoCrimson),
-        Triple("Total Orders", report.totalOrders.toString(), Icons.Rounded.ReceiptLong to YoBlue),
-        Triple("Avg Ticket Value", BusinessRules.formatCurrency(report.avgTicketPaise, currency), Icons.Rounded.TrendingUp to YoEmerald),
-        Triple("Tax ($taxLabel)", BusinessRules.formatCurrency(report.totalTaxPaise, currency), Icons.Rounded.Percent to YoWarning),
-        Triple("Discounts Given", BusinessRules.formatCurrency(report.totalDiscountPaise, currency), Icons.Rounded.LocalOffer to YoCrimsonLight),
-        Triple("Net Sales", BusinessRules.formatCurrency(report.netSalesPaise, currency), Icons.Rounded.Paid to YoEmerald)
-    )
+    val cards = remember(report, currency, taxLabel) {
+        listOf(
+            Triple("Total Revenue", BusinessRules.formatCurrency(report.grossRevenuePaise, currency), Icons.Rounded.AccountBalanceWallet to YoCrimson),
+            Triple("Total Orders", report.totalOrders.toString(), Icons.Rounded.ReceiptLong to YoBlue),
+            Triple("Avg Ticket Value", BusinessRules.formatCurrency(report.avgTicketPaise, currency), Icons.Rounded.TrendingUp to YoEmerald),
+            Triple("Tax ($taxLabel)", BusinessRules.formatCurrency(report.totalTaxPaise, currency), Icons.Rounded.Percent to YoWarning),
+            Triple("Discounts Given", BusinessRules.formatCurrency(report.totalDiscountPaise, currency), Icons.Rounded.LocalOffer to YoCrimsonLight),
+            Triple("Net Sales", BusinessRules.formatCurrency(report.netSalesPaise, currency), Icons.Rounded.CurrencyRupee to YoEmerald)
+        )
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val cols = if (isWide) 3 else 2

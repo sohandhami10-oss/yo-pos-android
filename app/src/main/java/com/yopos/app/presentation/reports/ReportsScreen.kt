@@ -129,25 +129,72 @@ fun ReportsScreen(
                     }
                 }
 
-                // Export Actions Row
+                // Download & Export Actions Row
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    ExportActionButton("CSV", Icons.Rounded.TableChart, YoEmerald) {
-                        viewModel.exportCsv(context, config)
+                    ExportActionButton("Download PDF", Icons.Rounded.Download, YoCrimson) {
+                        viewModel.downloadPdf(context, config)
                     }
-                    ExportActionButton("Excel (XLSX)", Icons.Rounded.GridOn, YoBlue) {
-                        viewModel.exportXlsx(context, config)
+                    ExportActionButton("Download Excel", Icons.Rounded.GridOn, YoBlue) {
+                        viewModel.downloadXlsx(context, config)
                     }
-                    ExportActionButton("Print PDF", Icons.Rounded.PictureAsPdf, YoCrimson) {
+                    ExportActionButton("Download CSV", Icons.Rounded.TableChart, YoEmerald) {
+                        viewModel.downloadCsv(context, config)
+                    }
+                    ExportActionButton("Print PDF", Icons.Rounded.Print, YoCrimsonLight) {
                         viewModel.printPdf(context, config)
+                    }
+                    ExportActionButton("Share PDF", Icons.Rounded.Share, YoEmerald) {
+                        viewModel.sharePdf(context, config)
+                    }
+                    ExportActionButton("Share Excel", Icons.Rounded.IosShare, YoBlue) {
+                        viewModel.exportXlsx(context, config)
                     }
                     ExportActionButton("Save Preset", Icons.Rounded.BookmarkAdd, YoWarning) {
                         presetNameInput = "${state.rangeLabel} View"
                         showSavePresetDialog = true
+                    }
+                }
+
+                // One-tap Open banner after saving report to Downloads/YO_POS/
+                state.lastSavedExport?.let { saved ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = YoEmerald.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, YoEmerald.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = YoEmerald, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = "Saved: ${saved.displayPath}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = YoDarkText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = { ReportsExportHelper.openExportedFile(context, saved) },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text("Open", color = YoEmerald, fontWeight = FontWeight.Bold)
+                            }
+                            IconButton(
+                                onClick = viewModel::dismissSavedExport,
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Dismiss", tint = YoDarkMuted, modifier = Modifier.size(16.dp))
+                            }
+                        }
                     }
                 }
 

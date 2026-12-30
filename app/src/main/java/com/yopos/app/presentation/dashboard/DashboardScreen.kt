@@ -214,7 +214,7 @@ fun DashboardScreen(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = Icons.Rounded.Payments,
+                            imageVector = Icons.Rounded.CurrencyRupee,
                             contentDescription = null,
                             tint = YoCrimson,
                             modifier = Modifier.size(22.dp)

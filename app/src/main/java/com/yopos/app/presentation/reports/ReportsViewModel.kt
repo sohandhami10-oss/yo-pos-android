@@ -13,12 +13,18 @@ import com.yopos.app.domain.model.OutletConfig
 import com.yopos.app.domain.usecase.reports.AggregateReportsUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -45,6 +51,7 @@ data class ReportsUiState(
     val isLoading: Boolean = false,
     val isRefreshing: Boolean = false,
     val isExporting: Boolean = false,
+    val lastSavedExport: ExportResult? = null,
     val errorMessage: String? = null
 ) {
     val filteredSortedItems: List<ItemSalesRow>
@@ -105,6 +112,11 @@ class ReportsViewModel @Inject constructor(
     private var currentOutletId = ""
     private var currentConfig = OutletConfig()
     private var hasBound = false
+    private var loadJob: Job? = null
+
+    fun dismissSavedExport() {
+        _uiState.update { it.copy(lastSavedExport = null) }
+    }
 
     fun bind(orgId: String, outletId: String, config: OutletConfig, isSuperAdmin: Boolean) {
         val changed = !hasBound || currentOrgId != orgId || currentOutletId != outletId || _uiState.value.isSuperAdmin != isSuperAdmin
@@ -220,7 +232,8 @@ class ReportsViewModel @Inject constructor(
             )
         }
 
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             try {
                 var offlineFallback = false
                 var invoices = analyticsRepo.fetchInvoicesInRange(currentOrgId, currentOutletId, startMs, endMs)
@@ -235,21 +248,29 @@ class ReportsViewModel @Inject constructor(
                     }
                 }
 
-                val aggregated = aggregateReportsUseCase(invoices, currentConfig)
+                // Heavy aggregation off main thread for smooth 60fps UI
+                val aggregated = withContext(Dispatchers.Default) {
+                    aggregateReportsUseCase(invoices, currentConfig)
+                }
 
+                // Fetch multi-outlet comparisons in parallel instead of sequential N+1
                 val outletRows = if (st.isSuperAdmin) {
                     runCatching {
                         val outlets = adminRepo.observeAllOrgOutlets(currentOrgId).first()
-                        outlets.map { o ->
-                            val oInvs = analyticsRepo.fetchInvoicesInRange(currentOrgId, o.outletId, startMs, endMs)
-                                .filter { it.status == BillStatus.PAID || it.status == BillStatus.PARTIALLY_PAID }
-                            OutletComparisonRow(
-                                outletId = o.outletId,
-                                outletName = o.name.ifBlank { o.outletId },
-                                orderCount = oInvs.size,
-                                revenuePaise = oInvs.sumOf { it.grandTotalPaise }
-                            )
-                        }.sortedByDescending { it.revenuePaise }
+                        coroutineScope {
+                            outlets.map { o ->
+                                async(Dispatchers.IO) {
+                                    val oInvs = analyticsRepo.fetchInvoicesInRange(currentOrgId, o.outletId, startMs, endMs)
+                                        .filter { it.status == BillStatus.PAID || it.status == BillStatus.PARTIALLY_PAID }
+                                    OutletComparisonRow(
+                                        outletId = o.outletId,
+                                        outletName = o.name.ifBlank { o.outletId },
+                                        orderCount = oInvs.size,
+                                        revenuePaise = oInvs.sumOf { it.grandTotalPaise }
+                                    )
+                                }
+                            }.awaitAll().sortedByDescending { it.revenuePaise }
+                        }
                     }.getOrDefault(emptyList())
                 } else {
                     emptyList()
@@ -264,6 +285,8 @@ class ReportsViewModel @Inject constructor(
                         isRefreshing = false
                     )
                 }
+            } catch (t: kotlinx.coroutines.CancellationException) {
+                throw t
             } catch (t: Throwable) {
                 _uiState.update {
                     it.copy(
@@ -278,7 +301,11 @@ class ReportsViewModel @Inject constructor(
 
     fun exportCsv(context: Context, config: OutletConfig) {
         val st = _uiState.value
-        ReportsExportHelper.exportCsv(context, config, st.rangeLabel, st.report)
+        viewModelScope.launch {
+            _uiState.update { it.copy(isExporting = true) }
+            ReportsExportHelper.exportCsv(context, config, st.rangeLabel, st.report)
+            _uiState.update { it.copy(isExporting = false) }
+        }
     }
 
     fun exportXlsx(context: Context, config: OutletConfig) {
@@ -287,6 +314,57 @@ class ReportsViewModel @Inject constructor(
             _uiState.update { it.copy(isExporting = true) }
             ReportsExportHelper.exportXlsx(context, config, st.rangeLabel, st.report)
             _uiState.update { it.copy(isExporting = false) }
+        }
+    }
+
+    fun sharePdf(context: Context, config: OutletConfig) {
+        val st = _uiState.value
+        viewModelScope.launch {
+            _uiState.update { it.copy(isExporting = true) }
+            ReportsExportHelper.sharePdfReport(context, config, st.rangeLabel, st.report)
+            _uiState.update { it.copy(isExporting = false) }
+        }
+    }
+
+    fun downloadPdf(context: Context, config: OutletConfig) {
+        val st = _uiState.value
+        viewModelScope.launch {
+            _uiState.update { it.copy(isExporting = true) }
+            val res = ReportsExportHelper.downloadPdfReport(context, config, st.rangeLabel, st.report)
+            _uiState.update { it.copy(isExporting = false, lastSavedExport = res.getOrNull()) }
+            res.onSuccess {
+                Toast.makeText(context, "Saved PDF: ${it.displayPath}", Toast.LENGTH_LONG).show()
+            }.onFailure {
+                Toast.makeText(context, "PDF download failed: ${it.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun downloadXlsx(context: Context, config: OutletConfig) {
+        val st = _uiState.value
+        viewModelScope.launch {
+            _uiState.update { it.copy(isExporting = true) }
+            val res = ReportsExportHelper.downloadXlsx(context, config, st.rangeLabel, st.report)
+            _uiState.update { it.copy(isExporting = false, lastSavedExport = res.getOrNull()) }
+            res.onSuccess {
+                Toast.makeText(context, "Saved Excel: ${it.displayPath}", Toast.LENGTH_LONG).show()
+            }.onFailure {
+                Toast.makeText(context, "Excel download failed: ${it.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun downloadCsv(context: Context, config: OutletConfig) {
+        val st = _uiState.value
+        viewModelScope.launch {
+            _uiState.update { it.copy(isExporting = true) }
+            val res = ReportsExportHelper.downloadCsv(context, config, st.rangeLabel, st.report)
+            _uiState.update { it.copy(isExporting = false, lastSavedExport = res.getOrNull()) }
+            res.onSuccess {
+                Toast.makeText(context, "Saved CSV: ${it.displayPath}", Toast.LENGTH_LONG).show()
+            }.onFailure {
+                Toast.makeText(context, "CSV download failed: ${it.message}", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
