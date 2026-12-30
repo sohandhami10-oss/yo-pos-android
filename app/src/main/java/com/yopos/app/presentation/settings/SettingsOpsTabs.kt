@@ -263,15 +263,94 @@ fun VoiceNotificationsTab(
     cfg: OutletConfig,
     onUpdate: ((OutletConfig) -> OutletConfig) -> Unit
 ) {
-    SettingSectionCard("Voice & Alert Preferences", Icons.Rounded.VolumeUp, accent = YoBlue) {
-        SettingSwitch("Enable KDS / Token Voice", cfg.voiceEnabled, { v -> onUpdate { it.copy(voiceEnabled = v) } })
-        SettingDropdown("Voice Language", cfg.voiceLanguage, listOf("en-US", "en-IN", "hi-IN", "ne-NP"), { v -> onUpdate { it.copy(voiceLanguage = v) } })
-        SettingSlider("KDS Sound Volume", cfg.kdsVolumePercent, 0f..100f, unit = "%") { v -> onUpdate { it.copy(kdsVolumePercent = v) } }
-        SettingSwitch("New KOT Notification", cfg.notifyNewKot, { v -> onUpdate { it.copy(notifyNewKot = v) } })
-        SettingSwitch("Self-Order Notification", cfg.notifySelfOrder, { v -> onUpdate { it.copy(notifySelfOrder = v) } })
-        SettingSwitch("Low Stock Toast Alerts", cfg.notifyLowStockToast, { v -> onUpdate { it.copy(notifyLowStockToast = v) } })
-        SettingTextField("WhatsApp Country Code", cfg.waCountryCode, { v -> onUpdate { it.copy(waCountryCode = v.filter { c -> c.isDigit() }.take(4)) } }, placeholder = "91 / 977", keyboardType = KeyboardType.Number)
-        SettingSlider("Shift Reminder Interval", cfg.shiftReminderHours, 4f..16f, unit = " hr") { v -> onUpdate { it.copy(shiftReminderHours = v) } }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var testStatus by remember { mutableStateOf<String?>(null) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SettingSectionCard("KDS Custom Ringtone & Background Alert", Icons.Rounded.NotificationsActive, accent = YoCrimson) {
+            SettingSwitch(
+                "Ring ONLY on Kitchen (KDS) Login",
+                cfg.kdsRingOnlyKitchenRole,
+                { v -> onUpdate { it.copy(kdsRingOnlyKitchenRole = v) } }
+            )
+            SettingSwitch(
+                "Run KDS Alert in Background",
+                cfg.kdsBackgroundAlertEnabled,
+                { v -> onUpdate { it.copy(kdsBackgroundAlertEnabled = v) } }
+            )
+            SettingSwitch(
+                "Show Popup Card on New Order",
+                cfg.kdsPopupAlertEnabled,
+                { v -> onUpdate { it.copy(kdsPopupAlertEnabled = v) } }
+            )
+            SettingSwitch(
+                "Loop Ringtone Until Accepted",
+                cfg.kdsRingtoneLoop,
+                { v -> onUpdate { it.copy(kdsRingtoneLoop = v) } }
+            )
+            SettingTextField(
+                label = "Custom Ringtone URL (MP3 / WAV / OGG)",
+                value = cfg.kdsRingtoneUrl,
+                onValueChange = { v -> onUpdate { it.copy(kdsRingtoneUrl = v.trim()) } },
+                placeholder = "https://example.com/kitchen-bell.mp3"
+            )
+            Text(
+                text = "Paste any direct audio link (.mp3, .wav, .ogg). If empty or unreachable, KDS uses the built-in alarm ringtone automatically.",
+                style = MaterialTheme.typography.labelSmall,
+                color = YoDarkMuted
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = {
+                        testStatus = "Playing preview…"
+                        com.yopos.app.service.KdsRingtonePlayer.playPreview(
+                            context = context,
+                            url = cfg.kdsRingtoneUrl,
+                            volumePercent = cfg.kdsVolumePercent,
+                            loop = false,
+                            scope = scope,
+                            onStatus = { msg -> testStatus = msg }
+                        )
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = YoCrimson),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Test Ringtone")
+                }
+                OutlinedButton(
+                    onClick = {
+                        com.yopos.app.service.KdsRingtonePlayer.stop()
+                        testStatus = "Stopped"
+                    }
+                ) {
+                    Icon(Icons.Rounded.Stop, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Stop")
+                }
+                if (cfg.kdsRingtoneUrl.isNotBlank()) {
+                    TextButton(onClick = { onUpdate { it.copy(kdsRingtoneUrl = "") } }) {
+                        Text("Clear")
+                    }
+                }
+            }
+            testStatus?.let { msg ->
+                Text(msg, style = MaterialTheme.typography.labelSmall, color = YoEmerald)
+            }
+        }
+
+        SettingSectionCard("Voice & Alert Preferences", Icons.Rounded.VolumeUp, accent = YoBlue) {
+            SettingSwitch("Enable KDS / Token Voice", cfg.voiceEnabled, { v -> onUpdate { it.copy(voiceEnabled = v) } })
+            SettingDropdown("Voice Language", cfg.voiceLanguage, listOf("en-US", "en-IN", "hi-IN", "ne-NP"), { v -> onUpdate { it.copy(voiceLanguage = v) } })
+            SettingSlider("KDS Sound Volume", cfg.kdsVolumePercent, 0f..100f, unit = "%") { v -> onUpdate { it.copy(kdsVolumePercent = v) } }
+            SettingSwitch("New KOT Notification", cfg.notifyNewKot, { v -> onUpdate { it.copy(notifyNewKot = v) } })
+            SettingSwitch("Self-Order Notification", cfg.notifySelfOrder, { v -> onUpdate { it.copy(notifySelfOrder = v) } })
+            SettingSwitch("Low Stock Toast Alerts", cfg.notifyLowStockToast, { v -> onUpdate { it.copy(notifyLowStockToast = v) } })
+            SettingTextField("WhatsApp Country Code", cfg.waCountryCode, { v -> onUpdate { it.copy(waCountryCode = v.filter { c -> c.isDigit() }.take(4)) } }, placeholder = "91 / 977", keyboardType = KeyboardType.Number)
+            SettingSlider("Shift Reminder Interval", cfg.shiftReminderHours, 4f..16f, unit = " hr") { v -> onUpdate { it.copy(shiftReminderHours = v) } }
+        }
     }
 }
 

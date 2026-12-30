@@ -68,7 +68,14 @@ import com.yopos.app.presentation.tracking.LiveOrderTrackingScreen
 import com.yopos.app.data.sync.SyncHealthState
 import com.yopos.app.presentation.sync.OutboxManagerSheet
 import com.yopos.app.presentation.sync.OutboxManagerViewModel
+import com.yopos.app.domain.model.UserRole
+import com.yopos.app.service.KdsAlertBus
+import com.yopos.app.service.KdsAlertService
+import android.Manifest
+import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -128,6 +135,42 @@ fun MainScaffold(
             outletId = activeOutletId,
             operatorRole = session.operator.role.key
         )
+    }
+
+    // KDS-Only Custom Ringtone + Background Service + Live Popup
+    val shouldRunKdsAlerts = (session.operator.role == UserRole.KITCHEN || !config.kdsRingOnlyKitchenRole) &&
+        config.kdsBackgroundAlertEnabled && config.notifyNewKot
+    val incomingKdsAlert by KdsAlertBus.activeAlert.collectAsStateWithLifecycle()
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { /* Service still plays ringtone & shows in-app popup even if user denies notification */ }
+
+    LaunchedEffect(
+        shouldRunKdsAlerts,
+        session.user.orgId,
+        session.activeOutlet?.outletId,
+        config.kdsRingtoneUrl,
+        config.kdsVolumePercent,
+        config.kdsRingtoneLoop,
+        config.kdsPopupAlertEnabled
+    ) {
+        val activeOutletId = session.activeOutlet?.outletId.orEmpty()
+        if (shouldRunKdsAlerts && activeOutletId.isNotBlank()) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                runCatching { notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+            }
+            KdsAlertService.start(
+                context = context,
+                orgId = session.user.orgId,
+                outletId = activeOutletId,
+                ringtoneUrl = config.kdsRingtoneUrl,
+                volumePercent = config.kdsVolumePercent,
+                loop = config.kdsRingtoneLoop,
+                popupEnabled = config.kdsPopupAlertEnabled
+            )
+        } else {
+            KdsAlertService.stop(context)
+        }
     }
     LaunchedEffect(selfOrderMsg) {
         val m = selfOrderMsg ?: return@LaunchedEffect
@@ -503,7 +546,10 @@ fun MainScaffold(
                             onSetThemeMode = onSetThemeMode,
                             onOpenDigitalMenuBoard = { navigateTo(AppDestination.DIGITAL_MENU) },
                             onOpenSupport = { navigateTo(AppDestination.SUPPORT) },
-                            onSignOut = onSignOut,
+                            onSignOut = {
+                                KdsAlertService.stop(context)
+                                onSignOut()
+                            },
                             onOpenCfd = { navigateTo(AppDestination.CFD) }
                         )
                     }
@@ -571,6 +617,7 @@ fun MainScaffold(
                     TextButton(
                         onClick = {
                             showMoreSheet = false
+                            KdsAlertService.stop(context)
                             onSignOut()
                         }
                     ) {
@@ -673,6 +720,80 @@ fun MainScaffold(
             onRetryAllDlq = outboxManagerViewModel::retryAllDeadLetters,
             onDiscardOp = outboxManagerViewModel::discardDeadLetter,
             onDismiss = { showSyncSheet = false }
+        )
+    }
+
+    // Live KDS Incoming Order Popup (shows on Kitchen role logins even from another tab)
+    incomingKdsAlert?.takeIf { shouldRunKdsAlerts && config.kdsPopupAlertEnabled }?.let { alert ->
+        AlertDialog(
+            onDismissRequest = { KdsAlertBus.dismiss() },
+            containerColor = Color(0xFF101724),
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.NotificationsActive,
+                    contentDescription = null,
+                    tint = Color(0xFFDC143C),
+                    modifier = Modifier.size(34.dp)
+                )
+            },
+            title = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "NEW KITCHEN ORDER!",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFFF8FAFC)
+                    )
+                    Text(
+                        text = "${alert.table} • ${alert.channel} • By ${alert.waitStaff}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = YoEmerald,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    alert.itemsSummary.take(8).forEach { line ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0xFF171F30),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = line,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFF8FAFC),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                    if (alert.itemsSummary.size > 8) {
+                        Text(
+                            "+${alert.itemsSummary.size - 8} more item(s)…",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFCBD5E1)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        KdsAlertService.acceptKot(context, alert)
+                        navigateTo(AppDestination.KDS)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = YoEmerald, contentColor = Color(0xFF042F1E))
+                ) {
+                    Text("Accept & Start Prep", fontWeight = FontWeight.ExtraBold)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { KdsAlertBus.dismiss() }) {
+                    Text("Stop Ring")
+                }
+            }
         )
     }
 }
