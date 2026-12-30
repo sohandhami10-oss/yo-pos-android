@@ -96,7 +96,7 @@ fun SuperAdminHostScreen(
                                     Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
                                         Text(log.action, fontWeight = FontWeight.Bold, color = YoDarkText)
                                         if (log.details.isNotBlank()) Text(log.details, style = MaterialTheme.typography.bodySmall, color = YoDarkMuted)
-                                        Text("${log.actor} • ${fmt.format(Date(log.timestampMs))}", style = MaterialTheme.typography.labelSmall, color = SaPurpleLight)
+                                        Text("${log.user} • ${fmt.format(Date(log.timestampMs))}", style = MaterialTheme.typography.labelSmall, color = SaPurpleLight)
                                     }
                                 }
                             }

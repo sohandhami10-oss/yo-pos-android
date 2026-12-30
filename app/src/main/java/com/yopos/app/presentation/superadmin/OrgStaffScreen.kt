@@ -89,10 +89,10 @@ fun OrgStaffScreen(
                         }
                         SettingDropdown(
                             label = "Role",
-                            selected = user.role.label,
-                            options = UserRole.entries.map { it.label },
+                            selected = user.role.displayName,
+                            options = UserRole.entries.map { it.displayName },
                             onSelected = { lbl ->
-                                UserRole.entries.firstOrNull { it.label == lbl }?.let { onUpdateRole(user, it) }
+                                UserRole.entries.firstOrNull { it.displayName == lbl }?.let { onUpdateRole(user, it) }
                             }
                         )
                     }
@@ -114,8 +114,8 @@ fun OrgStaffScreen(
                 SettingTextField("Firebase Auth UID *", uid, { uid = it }, isError = uid.isBlank())
                 SettingTextField("Full Name", name, { name = it })
                 SettingTextField("Email Address", email, { email = it })
-                SettingDropdown("Role", role.label, UserRole.entries.map { it.label }, { lbl ->
-                    role = UserRole.entries.firstOrNull { it.label == lbl } ?: UserRole.CASHIER
+                SettingDropdown("Role", role.displayName, UserRole.entries.map { it.displayName }, { lbl ->
+                    role = UserRole.entries.firstOrNull { it.displayName == lbl } ?: UserRole.CASHIER
                 })
                 Text("Grant Outlet Access:", style = MaterialTheme.typography.labelLarge, color = YoDarkMuted)
                 state.outlets.forEach { o ->
