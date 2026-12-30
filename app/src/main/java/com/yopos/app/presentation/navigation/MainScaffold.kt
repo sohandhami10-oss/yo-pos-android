@@ -50,6 +50,7 @@ import com.yopos.app.presentation.pos.PosScreen
 import com.yopos.app.presentation.pos.PosViewModel
 import com.yopos.app.presentation.reports.ReportsScreen
 import com.yopos.app.presentation.settings.DigitalMenuBoardScreen
+import com.yopos.app.presentation.settings.QuickPrinterSheet
 import com.yopos.app.presentation.settings.SettingsScreen
 import com.yopos.app.presentation.staff.StaffAndShiftsScreen
 import com.yopos.app.presentation.superadmin.SuperAdminHostScreen
@@ -87,6 +88,7 @@ fun MainScaffold(
     }
 
     var showMoreSheet by remember { mutableStateOf(false) }
+    var showQuickPrinterSheet by remember { mutableStateOf(false) }
     val useNavRail = widthSizeClass != WindowWidthSizeClass.Compact
 
     fun navigateTo(dest: AppDestination) {
@@ -190,10 +192,13 @@ fun MainScaffold(
                         }
                     }
 
-                    IconButton(onClick = { navigateTo(AppDestination.SUPPORT) }) {
+                    IconButton(onClick = {
+                        onUserInteraction()
+                        showQuickPrinterSheet = true
+                    }) {
                         Icon(
-                            imageVector = Icons.Rounded.SupportAgent,
-                            contentDescription = "Help & Support"
+                            imageVector = Icons.Rounded.Print,
+                            contentDescription = "Quick Printer Setup"
                         )
                     }
 
@@ -527,5 +532,15 @@ fun MainScaffold(
                 }
             }
         }
+    }
+
+    if (showQuickPrinterSheet) {
+        QuickPrinterSheet(
+            orgId = session.user.orgId,
+            outletId = session.activeOutlet?.outletId.orEmpty(),
+            config = config,
+            onDismiss = { showQuickPrinterSheet = false },
+            onOpenFullPrinterSettings = { navigateTo(AppDestination.SETTINGS) }
+        )
     }
 }

@@ -102,10 +102,10 @@ fun SettingsScreen(
     val btPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { perms ->
-        if (perms.values.any { it }) {
+        if (perms.values.all { it }) {
             viewModel.refreshPrinters()
             if (!state.isBluetoothEnabled) {
-                btEnableLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+                runCatching { btEnableLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) }
             } else {
                 viewModel.startBluetoothScan()
             }

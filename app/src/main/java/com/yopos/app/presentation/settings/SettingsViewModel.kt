@@ -431,24 +431,31 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(connectingAddress = device.address) }
             val res = printerManager.pairAndTestBluetooth(device.address)
-            val cfg = SavedPrinterConfig(
-                mode = "BLUETOOTH",
-                name = device.name,
-                address = device.address,
-                paperWidth = paperWidth,
-                autoPrintBill = autoBill,
-                autoPrintKot = autoKot
-            )
-            prefs.savePrinterConfig(cfg)
-            refreshPrinters()
-            _uiState.update {
-                it.copy(
-                    connectingAddress = null,
-                    message = res.fold(
-                        onSuccess = { "Connected & saved ${device.name}" },
-                        onFailure = { e -> "Saved ${device.name} (Check: ${e.message})" }
-                    )
+            res.onSuccess {
+                val cfg = SavedPrinterConfig(
+                    mode = "BLUETOOTH",
+                    name = device.name,
+                    address = device.address,
+                    paperWidth = paperWidth,
+                    autoPrintBill = autoBill,
+                    autoPrintKot = autoKot
                 )
+                prefs.savePrinterConfig(cfg)
+                refreshPrinters()
+                _uiState.update {
+                    it.copy(
+                        connectingAddress = null,
+                        message = "Connected & saved ${device.name} ($paperWidth)"
+                    )
+                }
+            }.onFailure { e ->
+                refreshPrinters()
+                _uiState.update {
+                    it.copy(
+                        connectingAddress = null,
+                        message = e.message ?: "Could not connect to ${device.name}"
+                    )
+                }
             }
         }
     }

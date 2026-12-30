@@ -517,6 +517,10 @@ class PosViewModel @Inject constructor(
                     )
                 }
                 viewModelScope.launch {
+                    val savedPrinter = sessionPreferences.savedPrinterFlow.first()
+                    if (savedPrinter.isConfigured && savedPrinter.autoPrintBill) {
+                        printerManager.printInvoice(savedPrinter, inv, currentConfig)
+                    }
                     val upi = com.yopos.app.util.UpiQrGenerator.buildUpiPayload(inv, currentConfig)
                     operationsRepository.publishCfdState(
                         currentOrgId,

@@ -1,5 +1,6 @@
 package com.yopos.app.util
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.bluetooth.BluetoothAdapter
@@ -10,6 +11,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -18,6 +20,7 @@ import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
+import androidx.core.content.ContextCompat
 import com.yopos.app.data.local.SavedPrinterConfig
 import com.yopos.app.domain.model.Invoice
 import com.yopos.app.domain.model.KotTicket
@@ -48,22 +51,50 @@ class EscPosPrinterManager @Inject constructor(
 ) {
     private val sppUuid = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     private val bluetoothAdapter: BluetoothAdapter? by lazy {
-        (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+        runCatching {
+            (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+        }.getOrNull()
     }
 
     private val usbManager: UsbManager? by lazy {
-        context.getSystemService(Context.USB_SERVICE) as? UsbManager
+        runCatching {
+            context.getSystemService(Context.USB_SERVICE) as? UsbManager
+        }.getOrNull()
     }
 
-    fun isBluetoothEnabled(): Boolean = bluetoothAdapter?.isEnabled == true
+    fun hasBluetoothConnectPermission(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) ==
+                PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+
+    fun hasBluetoothScanPermission(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) ==
+                PackageManager.PERMISSION_GRANTED
+        } else {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED
+        }
+
+    fun isBluetoothEnabled(): Boolean = runCatching {
+        bluetoothAdapter?.isEnabled == true
+    }.getOrDefault(false)
 
     @SuppressLint("MissingPermission")
     fun getPairedPrinters(): List<PairedPrinterDevice> {
+        if (!hasBluetoothConnectPermission()) return emptyList()
         val adapter = bluetoothAdapter ?: return emptyList()
-        if (!adapter.isEnabled) return emptyList()
+        if (!isBluetoothEnabled()) return emptyList()
         return runCatching {
-            adapter.bondedDevices?.map {
-                PairedPrinterDevice(name = it.name ?: "Bluetooth Printer", address = it.address)
+            adapter.bondedDevices?.mapNotNull { dev ->
+                val addr = runCatching { dev.address }.getOrNull()?.takeIf { it.isNotBlank() }
+                    ?: return@mapNotNull null
+                val name = runCatching { dev.name }.getOrNull()?.takeIf { it.isNotBlank() }
+                    ?: "Bluetooth Printer"
+                PairedPrinterDevice(name = name, address = addr)
             }.orEmpty()
         }.getOrDefault(emptyList())
     }
@@ -71,7 +102,7 @@ class EscPosPrinterManager @Inject constructor(
     @SuppressLint("MissingPermission")
     fun scanNearbyBluetoothPrinters(): Flow<List<PairedPrinterDevice>> = callbackFlow {
         val adapter = bluetoothAdapter
-        if (adapter == null || !adapter.isEnabled) {
+        if (adapter == null || !isBluetoothEnabled() || !hasBluetoothScanPermission() || !hasBluetoothConnectPermission()) {
             trySend(emptyList())
             close()
             return@callbackFlow
@@ -80,25 +111,27 @@ class EscPosPrinterManager @Inject constructor(
         val foundMap = linkedMapOf<String, PairedPrinterDevice>()
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
-                when (intent?.action) {
-                    BluetoothDevice.ACTION_FOUND -> {
-                        val device: BluetoothDevice? =
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-                            } else {
-                                @Suppress("DEPRECATION")
-                                intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                runCatching {
+                    when (intent?.action) {
+                        BluetoothDevice.ACTION_FOUND -> {
+                            val device: BluetoothDevice? =
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                                } else {
+                                    @Suppress("DEPRECATION")
+                                    intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                                }
+                            if (device != null && hasBluetoothConnectPermission()) {
+                                val addr = runCatching { device.address }.getOrNull()?.takeIf { it.isNotBlank() } ?: return
+                                val name = runCatching { device.name }.getOrNull()?.takeIf { it.isNotBlank() }
+                                    ?: "Bluetooth Printer"
+                                foundMap[addr] = PairedPrinterDevice(name = name, address = addr)
+                                trySend(foundMap.values.toList())
                             }
-                        if (device != null) {
-                            val addr = device.address ?: return
-                            val name = runCatching { device.name }.getOrNull()?.takeIf { it.isNotBlank() }
-                                ?: "Bluetooth Device"
-                            foundMap[addr] = PairedPrinterDevice(name = name, address = addr)
-                            trySend(foundMap.values.toList())
                         }
-                    }
-                    BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
-                        close()
+                        BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
+                            close()
+                        }
                     }
                 }
             }
@@ -108,46 +141,104 @@ class EscPosPrinterManager @Inject constructor(
             addAction(BluetoothDevice.ACTION_FOUND)
             addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
-        } else {
-            context.registerReceiver(receiver, filter)
+        val registered = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                context.registerReceiver(receiver, filter)
+            }
+            true
+        }.getOrDefault(false)
+
+        if (!registered) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
         }
 
         runCatching {
-            if (adapter.isDiscovering) adapter.cancelDiscovery()
-            adapter.startDiscovery()
+            if (hasBluetoothScanPermission()) {
+                if (adapter.isDiscovering) adapter.cancelDiscovery()
+                adapter.startDiscovery()
+            }
         }
 
         awaitClose {
-            runCatching { adapter.cancelDiscovery() }
+            runCatching {
+                if (hasBluetoothScanPermission() && adapter.isDiscovering) {
+                    adapter.cancelDiscovery()
+                }
+            }
             runCatching { context.unregisterReceiver(receiver) }
         }
+    }
+
+    /**
+     * Safely opens a Bluetooth RFCOMM socket with 3-tier fallback for maximum
+     * compatibility across budget & branded 58mm/80mm thermal printers.
+     */
+    @SuppressLint("MissingPermission")
+    private fun openBluetoothSocket(adapter: BluetoothAdapter, device: BluetoothDevice): BluetoothSocket {
+        if (hasBluetoothScanPermission()) {
+            runCatching { if (adapter.isDiscovering) adapter.cancelDiscovery() }
+        }
+
+        val attempts = listOf<() -> BluetoothSocket>(
+            { device.createRfcommSocketToServiceRecord(sppUuid) },
+            { device.createInsecureRfcommSocketToServiceRecord(sppUuid) },
+            {
+                val m = device.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
+                m.invoke(device, 1) as BluetoothSocket
+            }
+        )
+
+        var lastError: Throwable? = null
+        for (factory in attempts) {
+            var candidate: BluetoothSocket? = null
+            try {
+                candidate = factory()
+                candidate.connect()
+                return candidate
+            } catch (t: Throwable) {
+                lastError = t
+                runCatching { candidate?.close() }
+            }
+        }
+        throw (lastError ?: IllegalStateException("Could not open Bluetooth printer connection"))
     }
 
     @SuppressLint("MissingPermission")
     suspend fun pairAndTestBluetooth(address: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val adapter = bluetoothAdapter ?: error("Bluetooth unavailable")
-            require(adapter.isEnabled) { "Turn on Bluetooth first" }
-            val device = adapter.getRemoteDevice(address)
+            require(hasBluetoothConnectPermission()) {
+                "Bluetooth permission denied. Please allow Nearby Devices permission."
+            }
+            val adapter = bluetoothAdapter ?: error("Bluetooth unavailable on this device")
+            require(isBluetoothEnabled()) { "Turn on Bluetooth first" }
+            val cleanAddr = address.trim().uppercase()
+            require(BluetoothAdapter.checkBluetoothAddress(cleanAddr)) {
+                "Invalid Bluetooth address: $cleanAddr"
+            }
+            val device = adapter.getRemoteDevice(cleanAddr)
             if (device.bondState == BluetoothDevice.BOND_NONE) {
-                device.createBond()
+                runCatching { device.createBond() }
+                error("Pairing prompt sent to phone — accept it, then tap Connect again.")
+            }
+            if (device.bondState == BluetoothDevice.BOND_BONDING) {
+                error("Still pairing — please finish pairing and tap Connect again.")
             }
             var socket: BluetoothSocket? = null
             try {
-                socket = device.createRfcommSocketToServiceRecord(sppUuid)
-                adapter.cancelDiscovery()
-                socket.connect()
+                socket = openBluetoothSocket(adapter, device)
             } finally {
                 runCatching { socket?.close() }
             }
         }
     }
 
-    fun getUsbPrinters(): List<PairedPrinterDevice> {
-        val mgr = usbManager ?: return emptyList()
-        return mgr.deviceList.values.mapNotNull { dev ->
+    fun getUsbPrinters(): List<PairedPrinterDevice> = runCatching {
+        val mgr = usbManager ?: return@runCatching emptyList()
+        mgr.deviceList.values.mapNotNull { dev ->
             val hasPrinterIf = (0 until dev.interfaceCount).any { idx ->
                 dev.getInterface(idx).interfaceClass == UsbConstants.USB_CLASS_PRINTER
             }
@@ -158,7 +249,7 @@ class EscPosPrinterManager @Inject constructor(
                 )
             } else null
         }
-    }
+    }.getOrDefault(emptyList())
 
     suspend fun printInvoice(
         printer: SavedPrinterConfig,
@@ -167,12 +258,14 @@ class EscPosPrinterManager @Inject constructor(
         openCashDrawer: Boolean = false
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
+            require(printer.mode != "NONE") { "Printing is disabled (Mode: NONE)" }
             require(printer.address.isNotBlank()) { "No thermal printer configured" }
             val logoBmp = if (config.showLogoOnBill && config.logoUrl.isNotBlank()) {
                 fetchBitmap(config.logoUrl)
             } else null
             val is58mm = printer.paperWidth == "58mm"
             val bytes = buildInvoiceEscPosBytes(invoice, config, logoBmp, is58mm, openCashDrawer)
+            runCatching { logoBmp?.recycle() }
             sendToPrinter(printer, bytes)
         }
     }
@@ -196,6 +289,7 @@ class EscPosPrinterManager @Inject constructor(
         config: OutletConfig
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
+            require(printer.mode != "NONE") { "Printing is disabled (Mode: NONE)" }
             require(printer.address.isNotBlank()) { "No thermal printer configured" }
             val is58mm = printer.paperWidth == "58mm"
             val bytes = buildKotEscPosBytes(kot, config, is58mm)
@@ -208,6 +302,7 @@ class EscPosPrinterManager @Inject constructor(
         config: OutletConfig
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
+            require(printer.mode != "NONE") { "Select Bluetooth, USB or Network mode first" }
             require(printer.address.isNotBlank()) { "Select or enter a printer first" }
             val logoBmp = if (config.showLogoOnBill && config.logoUrl.isNotBlank()) {
                 fetchBitmap(config.logoUrl)
@@ -222,6 +317,7 @@ class EscPosPrinterManager @Inject constructor(
             cmd(0x1B, 0x61, 0x01) // Center
             if (logoBmp != null) {
                 out.write(bitmapToEscPosRaster(logoBmp, if (is58mm) 168 else 224, 88))
+                runCatching { logoBmp.recycle() }
                 out.write(0x0A)
                 cmd(0x1B, 0x40)
                 cmd(0x1B, 0x61, 0x01)
@@ -296,13 +392,19 @@ class EscPosPrinterManager @Inject constructor(
 
     @SuppressLint("MissingPermission")
     private fun sendBluetoothBytes(deviceAddress: String, data: ByteArray) {
+        require(hasBluetoothConnectPermission()) {
+            "Bluetooth permission denied. Allow Nearby Devices in App Info."
+        }
         val adapter = bluetoothAdapter ?: error("Bluetooth unavailable")
-        val device: BluetoothDevice = adapter.getRemoteDevice(deviceAddress)
+        require(isBluetoothEnabled()) { "Turn on Bluetooth first" }
+        val cleanAddr = deviceAddress.trim().uppercase()
+        require(BluetoothAdapter.checkBluetoothAddress(cleanAddr)) {
+            "Invalid Bluetooth printer address"
+        }
+        val device: BluetoothDevice = adapter.getRemoteDevice(cleanAddr)
         var socket: BluetoothSocket? = null
         try {
-            socket = device.createRfcommSocketToServiceRecord(sppUuid)
-            adapter.cancelDiscovery()
-            socket.connect()
+            socket = openBluetoothSocket(adapter, device)
             val out = socket.outputStream
             val chunkSize = 256
             var offset = 0
@@ -319,12 +421,23 @@ class EscPosPrinterManager @Inject constructor(
         }
     }
 
+    /**
+     * Fetches and downsamples logo safely to avoid OutOfMemoryError on large PNGs.
+     */
     private fun fetchBitmap(urlStr: String): Bitmap? = runCatching {
-        val conn = URL(urlStr).openConnection().apply {
+        val raw = URL(urlStr).openConnection().apply {
             connectTimeout = 4000
             readTimeout = 4000
+        }.getInputStream().use { it.readBytes() }
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
+        var sample = 1
+        while (bounds.outWidth / sample > 512 || bounds.outHeight / sample > 512) {
+            sample *= 2
         }
-        conn.getInputStream().use { BitmapFactory.decodeStream(it) }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        BitmapFactory.decodeByteArray(raw, 0, raw.size, opts)
     }.getOrNull()
 
     /**
@@ -342,37 +455,42 @@ class EscPosPrinterManager @Inject constructor(
 
         val scaled = Bitmap.createScaledBitmap(src, width, height, true)
         val whiteBg = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        Canvas(whiteBg).apply {
-            drawColor(Color.WHITE)
-            drawBitmap(scaled, 0f, 0f, null)
-        }
-
-        val bytesPerRow = width / 8
-        val out = ByteArrayOutputStream()
-        // GS v 0 m xL xH yL yH
-        out.write(0x1D)
-        out.write(0x76)
-        out.write(0x30)
-        out.write(0x00)
-        out.write(bytesPerRow and 0xFF)
-        out.write((bytesPerRow shr 8) and 0xFF)
-        out.write(height and 0xFF)
-        out.write((height shr 8) and 0xFF)
-
-        for (y in 0 until height) {
-            for (xByte in 0 until bytesPerRow) {
-                var slice = 0
-                for (bit in 0 until 8) {
-                    val pixel = whiteBg.getPixel(xByte * 8 + bit, y)
-                    val lum = (Color.red(pixel) * 299 + Color.green(pixel) * 587 + Color.blue(pixel) * 114) / 1000
-                    if (lum < 140) {
-                        slice = slice or (1 shl (7 - bit))
-                    }
-                }
-                out.write(slice)
+        try {
+            Canvas(whiteBg).apply {
+                drawColor(Color.WHITE)
+                drawBitmap(scaled, 0f, 0f, null)
             }
+
+            val bytesPerRow = width / 8
+            val out = ByteArrayOutputStream()
+            // GS v 0 m xL xH yL yH
+            out.write(0x1D)
+            out.write(0x76)
+            out.write(0x30)
+            out.write(0x00)
+            out.write(bytesPerRow and 0xFF)
+            out.write((bytesPerRow shr 8) and 0xFF)
+            out.write(height and 0xFF)
+            out.write((height shr 8) and 0xFF)
+
+            for (y in 0 until height) {
+                for (xByte in 0 until bytesPerRow) {
+                    var slice = 0
+                    for (bit in 0 until 8) {
+                        val pixel = whiteBg.getPixel(xByte * 8 + bit, y)
+                        val lum = (Color.red(pixel) * 299 + Color.green(pixel) * 587 + Color.blue(pixel) * 114) / 1000
+                        if (lum < 140) {
+                            slice = slice or (1 shl (7 - bit))
+                        }
+                    }
+                    out.write(slice)
+                }
+            }
+            return out.toByteArray()
+        } finally {
+            if (scaled !== src) runCatching { scaled.recycle() }
+            runCatching { whiteBg.recycle() }
         }
-        return out.toByteArray()
     }
 
     private fun buildInvoiceEscPosBytes(
@@ -441,6 +559,7 @@ class EscPosPrinterManager @Inject constructor(
             text(qrInfo.title)
             cmd(0x1B, 0x45, 0x00)
             out.write(bitmapToEscPosRaster(qrBmp, if (is58mm) 168 else 208, 208))
+            runCatching { qrBmp.recycle() }
             out.write(0x0A)
             cmd(0x1B, 0x40)
             cmd(0x1B, 0x61, 0x01)

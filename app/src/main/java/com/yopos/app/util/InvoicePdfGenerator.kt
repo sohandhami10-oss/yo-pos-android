@@ -209,7 +209,11 @@ object InvoicePdfGenerator {
             putExtra(Intent.EXTRA_SUBJECT, "Invoice ${invoice.invoiceNumber} - ${config.resName}")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(intent, "Share Invoice PDF"))
+        runCatching {
+            context.startActivity(Intent.createChooser(intent, "Share Invoice PDF"))
+        }.onFailure {
+            android.widget.Toast.makeText(context, "No app found to share PDF", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 
     fun shareWhatsAppText(context: Context, invoice: Invoice, config: OutletConfig) {
@@ -235,7 +239,11 @@ object InvoicePdfGenerator {
         } else {
             "https://wa.me/?text=$encoded"
         }
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        }.onFailure {
+            android.widget.Toast.makeText(context, "WhatsApp is not installed", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 
     suspend fun printViaAndroidPrintManager(context: Context, invoice: Invoice, config: OutletConfig) {

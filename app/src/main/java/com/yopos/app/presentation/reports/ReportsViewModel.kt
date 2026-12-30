@@ -147,7 +147,9 @@ class ReportsViewModel @Inject constructor(
             putExtra(Intent.EXTRA_SUBJECT, "${config.resName} Sales Report (${st.preset.label})")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(intent, "Export Sales CSV"))
+        runCatching {
+            context.startActivity(Intent.createChooser(intent, "Export Sales CSV"))
+        }
     }
 
     private fun boundsFor(preset: ReportPreset): Pair<Long, Long> {

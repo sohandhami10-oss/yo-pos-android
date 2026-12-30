@@ -327,7 +327,56 @@ fun HardwarePrintersTab(
     var tcpHost by remember(saved.address, saved.mode) { mutableStateOf(if (saved.mode == "NETWORK") saved.address else "") }
     var tcpPort by remember(saved.port) { mutableStateOf(saved.port.toString()) }
 
-    SettingSectionCard("Thermal Printer Setup", Icons.Rounded.Print, accent = YoBlue, subtitle = if (saved.isConfigured) "Connected: ${saved.name.ifBlank { saved.address }}" else "No default printer saved") {
+    SettingSectionCard(
+        "Thermal Printer Setup",
+        Icons.Rounded.Print,
+        accent = YoBlue,
+        subtitle = if (saved.isConfigured) {
+            "Saved: ${saved.name.ifBlank { saved.address }} • ${saved.mode} • ${saved.paperWidth}"
+        } else {
+            "No default printer saved yet"
+        }
+    ) {
+        if (saved.isConfigured) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = YoEmerald.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, YoEmerald.copy(alpha = 0.4f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Active: ${saved.name.ifBlank { saved.address }} • ${saved.paperWidth} • KOT ${if (saved.autoPrintKot) "ON" else "OFF"} • Bill ${if (saved.autoPrintBill) "ON" else "OFF"}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = YoEmerald,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = {
+                            viewModel.savePrinterConfig(
+                                SavedPrinterConfig(
+                                    mode = "NONE",
+                                    name = "",
+                                    address = "",
+                                    paperWidth = paperWidth,
+                                    autoPrintBill = false,
+                                    autoPrintKot = false
+                                )
+                            )
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) {
+                        Text("Clear", color = YoError, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+        }
+
         SettingDropdown("Default Printer Mode", mode, listOf("BLUETOOTH", "USB", "NETWORK", "NONE"), { mode = it })
         SettingDropdown("Paper Width", paperWidth, listOf("80mm", "58mm"), { paperWidth = it })
         SettingSwitch("Auto-Print Bill on Generate", autoBill, { autoBill = it })
@@ -340,22 +389,41 @@ fun HardwarePrintersTab(
                 SettingTextField("Printer IP", tcpHost, { tcpHost = it }, modifier = Modifier.weight(1.4f))
                 SettingTextField("Port", tcpPort, { tcpPort = it }, keyboardType = KeyboardType.Number, modifier = Modifier.weight(0.7f))
             }
-            Button(
-                onClick = {
-                    viewModel.savePrinterConfig(
-                        SavedPrinterConfig(
-                            mode = "NETWORK",
-                            name = "LAN ${tcpHost.trim()}",
-                            address = tcpHost.trim(),
-                            port = tcpPort.toIntOrNull() ?: 9100,
-                            paperWidth = paperWidth,
-                            autoPrintBill = autoBill,
-                            autoPrintKot = autoKot
-                        )
+        }
+
+        // Prominent Manual Save Button — works for ALL modes (80mm / 58mm, BT / USB / LAN / NONE)!
+        Button(
+            onClick = {
+                val targetName = when (mode) {
+                    "NETWORK" -> "LAN ${tcpHost.trim()}"
+                    "NONE" -> ""
+                    else -> saved.name
+                }
+                val targetAddress = when (mode) {
+                    "NETWORK" -> tcpHost.trim()
+                    "NONE" -> ""
+                    else -> saved.address
+                }
+                viewModel.savePrinterConfig(
+                    SavedPrinterConfig(
+                        mode = mode,
+                        name = targetName,
+                        address = targetAddress,
+                        port = tcpPort.toIntOrNull() ?: 9100,
+                        paperWidth = paperWidth,
+                        autoPrintBill = autoBill,
+                        autoPrintKot = autoKot
                     )
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Save Network Printer") }
+                )
+                viewModel.updateDraft { it.copy(defaultPaperWidth = paperWidth) }
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = YoEmerald, contentColor = Color(0xFF042F1E)),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().height(46.dp)
+        ) {
+            Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Save Printer Settings ($paperWidth)", fontWeight = FontWeight.ExtraBold)
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -369,11 +437,54 @@ fun HardwarePrintersTab(
                 Text(if (state.isScanningBt) "Scanning..." else "Scan BT Printers")
             }
             OutlinedButton(
-                onClick = { viewModel.testPrint(saved, state.draftConfig) },
+                onClick = {
+                    viewModel.testPrint(
+                        saved.copy(paperWidth = paperWidth, autoPrintBill = autoBill, autoPrintKot = autoKot),
+                        state.draftConfig
+                    )
+                },
                 enabled = saved.isConfigured && !state.isBusy,
                 modifier = Modifier.weight(0.9f)
             ) {
-                Text("Test Print")
+                if (state.isBusy) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                } else {
+                    Text("Test Print")
+                }
+            }
+        }
+    }
+
+    if (state.usbPrinters.isNotEmpty()) {
+        SettingSectionCard("USB Printers Detected", Icons.Rounded.Usb, accent = YoWarning) {
+            state.usbPrinters.forEach { dev ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                    border = BorderStroke(1.dp, if (saved.address == dev.address) YoEmerald else MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(dev.name, fontWeight = FontWeight.Bold)
+                            Text("USB • ${dev.address}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Button(
+                            onClick = {
+                                viewModel.savePrinterConfig(
+                                    SavedPrinterConfig(
+                                        mode = "USB", name = dev.name, address = dev.address,
+                                        paperWidth = paperWidth, autoPrintBill = autoBill, autoPrintKot = autoKot
+                                    )
+                                )
+                            }
+                        ) { Text(if (saved.address == dev.address) "Active" else "Use USB") }
+                    }
+                }
             }
         }
     }
@@ -381,6 +492,7 @@ fun HardwarePrintersTab(
     if (state.pairedPrinters.isNotEmpty() || state.discoveredPrinters.isNotEmpty()) {
         SettingSectionCard("Bluetooth Printers Found", Icons.Rounded.BluetoothConnected, accent = YoEmerald) {
             state.pairedPrinters.forEach { dev ->
+                val isConnecting = state.connectingAddress == dev.address
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
@@ -398,12 +510,20 @@ fun HardwarePrintersTab(
                         }
                         Button(
                             onClick = { viewModel.connectAndSaveBluetoothPrinter(dev, paperWidth, autoBill, autoKot) },
+                            enabled = state.connectingAddress == null,
                             colors = ButtonDefaults.buttonColors(containerColor = if (saved.address == dev.address) YoEmerald else YoCrimson)
-                        ) { Text(if (saved.address == dev.address) "Active" else "Connect") }
+                        ) {
+                            if (isConnecting) {
+                                CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            } else {
+                                Text(if (saved.address == dev.address) "Active" else "Connect")
+                            }
+                        }
                     }
                 }
             }
             state.discoveredPrinters.forEach { dev ->
+                val isConnecting = state.connectingAddress == dev.address
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
@@ -419,8 +539,15 @@ fun HardwarePrintersTab(
                             Text(dev.name, fontWeight = FontWeight.Bold)
                             Text("Nearby • ${dev.address}", style = MaterialTheme.typography.bodySmall, color = YoWarning)
                         }
-                        OutlinedButton(onClick = { viewModel.connectAndSaveBluetoothPrinter(dev, paperWidth, autoBill, autoKot) }) {
-                            Text("Pair & Save")
+                        OutlinedButton(
+                            onClick = { viewModel.connectAndSaveBluetoothPrinter(dev, paperWidth, autoBill, autoKot) },
+                            enabled = state.connectingAddress == null
+                        ) {
+                            if (isConnecting) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            } else {
+                                Text("Pair & Save")
+                            }
                         }
                     }
                 }
