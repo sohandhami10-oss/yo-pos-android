@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.yopos.app.data.local.SavedPrinterConfig
 import com.yopos.app.data.local.SessionPreferences
 import com.yopos.app.data.repository.BillingAndTablesRepository
+import com.yopos.app.data.repository.CfdDisplayState
+import com.yopos.app.data.repository.OperationsRepository
 import com.yopos.app.data.repository.PosRepository
 import com.yopos.app.domain.model.*
 import com.yopos.app.util.EscPosPrinterManager
@@ -39,6 +41,7 @@ data class BillingUiState(
 class BillingViewModel @Inject constructor(
     private val posRepository: PosRepository,
     private val billingRepo: BillingAndTablesRepository,
+    private val opsRepo: OperationsRepository,
     private val printerManager: EscPosPrinterManager,
     private val prefs: SessionPreferences,
     private val networkMonitor: NetworkMonitor
@@ -122,6 +125,28 @@ class BillingViewModel @Inject constructor(
                         selectedInvoice = updated,
                         message = if (updated.status == BillStatus.PAID) "Payment settled (${updated.paymentMethod})"
                         else "Partial payment recorded"
+                    )
+                }
+                if (updated.status == BillStatus.PAID) {
+                    val earnedPts = if (!updated.customerId.isNullOrBlank()) {
+                        ((updated.grandTotalPaise / 100.0) * (currentConfig.loyaltyEarnRate / 100.0)).toInt().coerceAtLeast(0)
+                    } else 0
+                    opsRepo.publishCfdState(
+                        currentOrgId,
+                        currentOutletId,
+                        CfdDisplayState(
+                            mode = "PAID",
+                            table = updated.table ?: updated.channel.label,
+                            channel = updated.channel.name,
+                            orderRef = updated.invoiceNumber.ifBlank { updated.id },
+                            items = updated.items,
+                            subtotalPaise = updated.subtotalPaise,
+                            discountPaise = updated.discountPaise,
+                            taxPaise = updated.taxPaise,
+                            grandTotalPaise = updated.grandTotalPaise,
+                            earnedPoints = earnedPts,
+                            customerName = updated.customerName.orEmpty()
+                        )
                     )
                 }
             }.onFailure { err ->

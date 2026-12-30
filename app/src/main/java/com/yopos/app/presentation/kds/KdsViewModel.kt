@@ -109,6 +109,13 @@ class KdsViewModel @Inject constructor(
                 if (nextStatus == KotStatus.READY && _uiState.value.voiceEnabled) {
                     voiceAnnouncer.speak("Order for ${ticket.table} is ready")
                 }
+                if (nextStatus == KotStatus.COMPLETED) {
+                    _uiState.update { st ->
+                        val updated = (listOf(ticket.copy(status = KotStatus.COMPLETED)) +
+                            st.recentlyCompleted.filterNot { it.id == ticket.id }).take(10)
+                        st.copy(recentlyCompleted = updated)
+                    }
+                }
             }.onFailure { err ->
                 _uiState.update { it.copy(message = err.message ?: "Update failed") }
             }

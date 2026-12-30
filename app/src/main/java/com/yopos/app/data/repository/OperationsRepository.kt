@@ -29,6 +29,7 @@ data class CfdDisplayState(
     val mode: String = "IDLE", // IDLE, CART, PAYMENT, PAID
     val table: String = "",
     val channel: String = "DINE_IN",
+    val orderRef: String = "",
     val items: List<CartItem> = emptyList(),
     val subtotalPaise: Long = 0L,
     val discountPaise: Long = 0L,
@@ -36,8 +37,10 @@ data class CfdDisplayState(
     val grandTotalPaise: Long = 0L,
     val upiUri: String = "",
     val upiPa: String = "",
+    val upiMerchantName: String = "",
     val earnedPoints: Int = 0,
-    val customerName: String = ""
+    val customerName: String = "",
+    val updatedAtMs: Long = 0L
 )
 
 interface OperationsRepository {
@@ -48,6 +51,7 @@ interface OperationsRepository {
     fun observeWaitlist(outletId: String): Flow<List<WaitlistEntry>>
     fun observeReservations(outletId: String): Flow<List<Reservation>>
     fun observeCfdState(orgId: String, outletId: String): Flow<CfdDisplayState>
+    suspend fun publishCfdState(orgId: String, outletId: String, state: CfdDisplayState): Result<Unit>
 
     suspend fun updateKotStatus(orgId: String, outletId: String, kotId: String, nextStatus: KotStatus): Result<Unit>
     suspend fun addWaitlistEntry(orgId: String, outletId: String, guestName: String, phone: String, partySize: Int): Result<WaitlistEntry>
@@ -250,6 +254,10 @@ class OperationsRepositoryImpl @Inject constructor(
                     mode = snap.getString("mode") ?: "IDLE",
                     table = snap.getString("table") ?: "",
                     channel = snap.getString("channel") ?: "DINE_IN",
+                    orderRef = snap.getString("orderRef")
+                        ?: snap.getString("invoiceNumber")
+                        ?: snap.getString("orderId")
+                        ?: "",
                     items = items,
                     subtotalPaise = snap.getLong("subtotalPaise") ?: 0L,
                     discountPaise = snap.getLong("discountPaise") ?: 0L,
@@ -257,12 +265,53 @@ class OperationsRepositoryImpl @Inject constructor(
                     grandTotalPaise = snap.getLong("grandTotalPaise") ?: 0L,
                     upiUri = snap.getString("upiUri") ?: "",
                     upiPa = snap.getString("upiPa") ?: "",
+                    upiMerchantName = snap.getString("upiMerchantName") ?: "",
                     earnedPoints = (snap.getLong("earnedPoints") ?: 0L).toInt(),
-                    customerName = snap.getString("customerName") ?: ""
+                    customerName = snap.getString("customerName") ?: "",
+                    updatedAtMs = snap.getLong("updatedAtMs") ?: System.currentTimeMillis()
                 )
             )
         }
         awaitClose { reg.remove() }
+    }
+
+    override suspend fun publishCfdState(
+        orgId: String,
+        outletId: String,
+        state: CfdDisplayState
+    ): Result<Unit> = runCatching {
+        if (outletId.isBlank()) return@runCatching
+        val payload = mapOf(
+            "mode" to state.mode,
+            "table" to state.table,
+            "channel" to state.channel,
+            "orderRef" to state.orderRef,
+            "items" to state.items.map {
+                mapOf(
+                    "name" to it.name,
+                    "pricePaise" to it.pricePaise,
+                    "qty" to it.qty
+                )
+            },
+            "subtotalPaise" to state.subtotalPaise,
+            "discountPaise" to state.discountPaise,
+            "taxPaise" to state.taxPaise,
+            "totalTaxPaise" to state.taxPaise,
+            "grandTotalPaise" to state.grandTotalPaise,
+            "upiUri" to state.upiUri,
+            "upiPa" to state.upiPa,
+            "upiMerchantName" to state.upiMerchantName,
+            "earnedPoints" to state.earnedPoints,
+            "customerName" to state.customerName,
+            "updatedAtMs" to System.currentTimeMillis(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        firestore.collection(
+            FirebasePaths.outletCollection(orgId, outletId, FirebasePaths.COL_SETTINGS)
+        ).document(FirebasePaths.DOC_ACTIVE_TERMINAL_STATE)
+            .set(payload)
+            .await()
+        Unit
     }
 
     override suspend fun updateKotStatus(

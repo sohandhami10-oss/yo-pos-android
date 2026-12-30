@@ -140,186 +140,179 @@ fun KdsScreen(
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Branded KDS Header (Outlet badge + Name + • LIVE + Kitchen Display System + Clock)
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+            if (state.tokenTvMode) {
+                TokenTvView(
+                    config = config,
+                    tickets = state.tickets,
+                    recentlyCompleted = state.recentlyCompleted,
+                    nowMs = state.nowMs,
+                    voiceEnabled = state.voiceEnabled,
+                    onToggleVoice = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.toggleVoice()
+                    },
+                    onExitTvMode = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.toggleTokenTvMode()
+                    }
+                )
+            } else {
+                // 1. Branded KDS Header (Outlet badge + Name + • LIVE + Kitchen Display System + Clock)
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                border = BorderStroke(1.dp, YoWarning.copy(alpha = 0.45f)),
-                                modifier = Modifier.size(40.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
                             ) {
-                                if (config.logoUrl.isNotBlank()) {
-                                    AsyncImage(
-                                        model = config.logoUrl,
-                                        contentDescription = config.resName,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize().clip(CircleShape)
-                                    )
-                                } else {
-                                    Image(
-                                        painter = painterResource(id = R.drawable.yopos_brand_logo),
-                                        contentDescription = "YO POS",
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier.fillMaxSize().padding(6.dp)
-                                    )
-                                }
-                            }
-                            Column {
-                                Text(
-                                    text = config.resName.ifBlank { "YO POS Kitchen" },
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = config.businessType.ifBlank { "Restaurant" },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = YoEmerald.copy(alpha = 0.16f)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    border = BorderStroke(1.dp, YoWarning.copy(alpha = 0.45f)),
+                                    modifier = Modifier.size(40.dp)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(7.dp)
-                                            .alpha(liveDotAlpha)
-                                            .clip(CircleShape)
-                                            .background(YoEmerald)
+                                    if (config.logoUrl.isNotBlank()) {
+                                        AsyncImage(
+                                            model = config.logoUrl,
+                                            contentDescription = config.resName,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize().clip(CircleShape)
+                                        )
+                                    } else {
+                                        Image(
+                                            painter = painterResource(id = R.drawable.yopos_brand_logo),
+                                            contentDescription = "YO POS",
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.fillMaxSize().padding(6.dp)
+                                        )
+                                    }
+                                }
+                                Column {
+                                    Text(
+                                        text = config.resName.ifBlank { "YO POS Kitchen" },
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "LIVE",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = YoEmerald,
-                                        fontWeight = FontWeight.ExtraBold
+                                        text = config.businessType.ifBlank { "Restaurant" },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
                                     )
                                 }
                             }
 
-                            IconButton(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    viewModel.toggleVoice()
-                                },
-                                modifier = Modifier.size(32.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(
-                                    imageVector = if (state.voiceEnabled) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
-                                    contentDescription = "Toggle Voice",
-                                    tint = if (state.voiceEnabled) YoWarning else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = YoEmerald.copy(alpha = 0.16f)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .alpha(liveDotAlpha)
+                                                .clip(CircleShape)
+                                                .background(YoEmerald)
+                                        )
+                                        Text(
+                                            text = "LIVE",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = YoEmerald,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
+                                }
 
-                            IconButton(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    viewModel.toggleTokenTvMode()
-                                },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Tv,
-                                    contentDescription = "Token TV Mode",
-                                    tint = if (state.tokenTvMode) YoEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                IconButton(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        viewModel.toggleVoice()
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (state.voiceEnabled) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
+                                        contentDescription = "Toggle Voice",
+                                        tint = if (state.voiceEnabled) YoWarning else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        viewModel.toggleTokenTvMode()
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Tv,
+                                        contentDescription = "Token TV Mode",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Restaurant,
-                                contentDescription = null,
-                                tint = YoWarning,
-                                modifier = Modifier.size(15.dp)
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Restaurant,
+                                    contentDescription = null,
+                                    tint = YoWarning,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = "Kitchen Display System",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             Text(
-                                text = if (state.tokenTvMode) "Token Display TV" else "Kitchen Display System",
+                                text = liveClockText,
                                 style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                letterSpacing = 0.5.sp
                             )
                         }
-                        Text(
-                            text = liveClockText,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            letterSpacing = 0.5.sp
-                        )
                     }
                 }
-            }
 
-            AnimatedContent(
-                targetState = state.tokenTvMode,
-                transitionSpec = { fadeIn(tween(220)).togetherWith(fadeOut(tween(180))) },
-                label = "kdsModeSwitch",
-                modifier = Modifier.weight(1f)
-            ) { tvMode ->
-                if (tvMode) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        TokenColumn(
-                            title = "PREPARING",
-                            color = YoWarning,
-                            tickets = state.tickets.filter { it.status == KotStatus.NEW || it.status == KotStatus.PREPARING },
-                            modifier = Modifier.weight(1f)
-                        )
-                        TokenColumn(
-                            title = "READY FOR PICKUP",
-                            color = YoEmerald,
-                            tickets = state.tickets.filter { it.status == KotStatus.READY },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                } else {
+                Box(modifier = Modifier.weight(1f)) {
                     Column(
                         modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.spacedBy(12.dp)

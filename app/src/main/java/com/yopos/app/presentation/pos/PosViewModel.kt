@@ -516,6 +516,28 @@ class PosViewModel @Inject constructor(
                         }
                     )
                 }
+                viewModelScope.launch {
+                    val upi = com.yopos.app.util.UpiQrGenerator.buildUpiPayload(inv, currentConfig)
+                    operationsRepository.publishCfdState(
+                        currentOrgId,
+                        currentOutletId,
+                        com.yopos.app.data.repository.CfdDisplayState(
+                            mode = "PAYMENT",
+                            table = inv.table ?: inv.channel.label,
+                            channel = inv.channel.name,
+                            orderRef = inv.invoiceNumber.ifBlank { inv.id },
+                            items = inv.items,
+                            subtotalPaise = inv.subtotalPaise,
+                            discountPaise = inv.discountPaise,
+                            taxPaise = inv.taxPaise,
+                            grandTotalPaise = inv.grandTotalPaise,
+                            upiUri = upi?.uri.orEmpty(),
+                            upiPa = upi?.vpa.orEmpty(),
+                            upiMerchantName = upi?.merchantName.orEmpty(),
+                            customerName = inv.customerName.orEmpty()
+                        )
+                    )
+                }
                 recalculate()
             }.onFailure { err ->
                 _uiState.update {
@@ -560,6 +582,11 @@ class PosViewModel @Inject constructor(
                     toastMessage = "Order voided"
                 )
             }
+            operationsRepository.publishCfdState(
+                currentOrgId,
+                currentOutletId,
+                com.yopos.app.data.repository.CfdDisplayState(mode = "IDLE")
+            )
             recalculate()
         }
     }
@@ -579,6 +606,24 @@ class PosViewModel @Inject constructor(
             posRepository.syncOrderToBackend(
                 currentOrgId, currentOutletId, next, currentOperator.email, networkMonitor.isOnline()
             )
+            val totals = _uiState.value.totals
+            val cfd = if (next.items.isEmpty()) {
+                com.yopos.app.data.repository.CfdDisplayState(mode = "IDLE")
+            } else {
+                com.yopos.app.data.repository.CfdDisplayState(
+                    mode = "CART",
+                    table = next.table ?: next.channel.label,
+                    channel = next.channel.name,
+                    orderRef = next.id.ifBlank { "ORD-${next.table ?: "LIVE"}" },
+                    items = next.items,
+                    subtotalPaise = totals.subtotalPaise,
+                    discountPaise = totals.discountPaise,
+                    taxPaise = totals.taxPaise,
+                    grandTotalPaise = totals.grandTotalPaise,
+                    customerName = next.customerName.orEmpty()
+                )
+            }
+            operationsRepository.publishCfdState(currentOrgId, currentOutletId, cfd)
         }
     }
 
