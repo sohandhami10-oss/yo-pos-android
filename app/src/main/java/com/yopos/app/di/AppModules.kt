@@ -126,4 +126,10 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindAdminAndStaffRepository(impl: AdminAndStaffRepositoryImpl): AdminAndStaffRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindAdvancedFeaturesRepository(
+        impl: com.yopos.app.data.repository.AdvancedFeaturesRepositoryImpl
+    ): com.yopos.app.data.repository.AdvancedFeaturesRepository
 }

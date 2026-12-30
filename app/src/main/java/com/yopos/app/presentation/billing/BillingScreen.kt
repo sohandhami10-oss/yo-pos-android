@@ -3,6 +3,7 @@ package com.yopos.app.presentation.billing
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -262,6 +263,7 @@ fun BillingScreen(
         var showPrinterDialog by remember { mutableStateOf(false) }
         var showUpiQrDialog by remember { mutableStateOf(false) }
         var showRefundDialog by remember { mutableStateOf(false) }
+        var showSplitSheet by remember { mutableStateOf(false) }
 
         ModalBottomSheet(
             onDismissRequest = { viewModel.selectInvoice(null) },
@@ -421,11 +423,18 @@ fun BillingScreen(
                     }
                 }
 
-                // Secondary Actions: UPI QR, WhatsApp Share, PDF Share, Refund
+                // Secondary Actions: Split Pay 2.0, UPI QR, WhatsApp Share, PDF Share, Refund
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    if (inv.status != BillStatus.PAID && inv.status != BillStatus.VOIDED_REOPENED) {
+                        AssistChip(
+                            onClick = { showSplitSheet = true },
+                            label = { Text("Split / Partial Pay") },
+                            leadingIcon = { Icon(Icons.Rounded.CallSplit, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        )
+                    }
                     AssistChip(
                         onClick = { showUpiQrDialog = true },
                         label = { Text("UPI QR") },
@@ -449,6 +458,17 @@ fun BillingScreen(
                     }
                 }
             }
+        }
+
+        if (showSplitSheet) {
+            SplitPaymentSheet(
+                invoice = inv,
+                config = config,
+                onPaySplit = { method, amountPaise, ref ->
+                    viewModel.recordPayment(inv, method, amountPaise, ref)
+                },
+                onDismiss = { showSplitSheet = false }
+            )
         }
 
         if (showPayDialog) {

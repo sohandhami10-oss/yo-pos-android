@@ -99,6 +99,18 @@ object UpiQrGenerator {
         }
     }
 
+    fun buildTrackingUrl(
+        orderRef: String,
+        config: OutletConfig,
+        orgId: String = config.orgId,
+        outletId: String = config.outletId
+    ): String {
+        val encOrg = URLEncoder.encode(orgId.ifBlank { "default_org" }, "UTF-8")
+        val encOutlet = URLEncoder.encode(outletId, "UTF-8")
+        val encOrder = URLEncoder.encode(orderRef.ifBlank { "LIVE" }, "UTF-8")
+        return "$DEFAULT_WEB_BASE_URL/?mode=track&org=$encOrg&outlet=$encOutlet&order=$encOrder"
+    }
+
     fun buildRatingPayload(invoice: Invoice, config: OutletConfig): String {
         val invRef = invoice.id.ifBlank { invoice.invoiceNumber }
         val resolvedOutlet = invoice.outletId.ifBlank { config.outletId }

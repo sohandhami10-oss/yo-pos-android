@@ -221,6 +221,7 @@ class SettingsViewModel @Inject constructor(
             "kotPrintCopies" to cfg.kotCopies,
             "showTaxBreakdownOnBill" to cfg.showTaxBreakdownOnBill,
             "selfOrderGuestFields" to cfg.selfOrderGuestFields,
+            "selfOrderAutoAccept" to cfg.selfOrderAutoAccept,
             "waCountryCode" to cfg.waCountryCode.trim().ifBlank { "91" },
             // Payments
             "allowPartialPayments" to cfg.allowPartialPayments,

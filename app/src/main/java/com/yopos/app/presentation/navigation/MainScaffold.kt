@@ -61,6 +61,8 @@ import com.yopos.app.presentation.common.components.SelfOrdersViewModel
 import com.yopos.app.presentation.common.components.TableQrDialog
 import com.yopos.app.presentation.tables.TablesScreen
 import com.yopos.app.presentation.waitlist.WaitlistAndReservationsScreen
+import com.yopos.app.presentation.memberships.MembershipsScreen
+import com.yopos.app.presentation.tracking.LiveOrderTrackingScreen
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 
@@ -102,10 +104,16 @@ fun MainScaffold(
     val context = LocalContext.current
     val selfOrdersViewModel: SelfOrdersViewModel = hiltViewModel()
     val pendingSelfOrders by selfOrdersViewModel.pendingOrders.collectAsStateWithLifecycle()
+    val tableAlerts by selfOrdersViewModel.tableAlerts.collectAsStateWithLifecycle()
     val selfOrderMsg by selfOrdersViewModel.message.collectAsStateWithLifecycle()
 
-    LaunchedEffect(session.user.orgId, session.activeOutlet?.outletId) {
-        selfOrdersViewModel.bind(session.user.orgId, session.activeOutlet?.outletId.orEmpty())
+    LaunchedEffect(session.user.orgId, session.activeOutlet?.outletId, config.selfOrderAutoAccept) {
+        selfOrdersViewModel.bind(
+            newOrgId = session.user.orgId,
+            newOutletId = session.activeOutlet?.outletId.orEmpty(),
+            operator = session.operator,
+            autoAcceptEnabled = config.selfOrderAutoAccept
+        )
     }
     LaunchedEffect(selfOrderMsg) {
         val m = selfOrderMsg ?: return@LaunchedEffect
@@ -214,15 +222,16 @@ fun MainScaffold(
                         }
                     }
 
+                    val qrAlertTotal = pendingSelfOrders.size + tableAlerts.size
                     IconButton(onClick = {
                         onUserInteraction()
                         showSelfOrdersSheet = true
                     }) {
                         BadgedBox(
                             badge = {
-                                if (pendingSelfOrders.isNotEmpty()) {
+                                if (qrAlertTotal > 0) {
                                     Badge(containerColor = YoWarning, contentColor = Color.Black) {
-                                        Text(pendingSelfOrders.size.toString())
+                                        Text(qrAlertTotal.toString())
                                     }
                                 }
                             }
@@ -230,7 +239,7 @@ fun MainScaffold(
                             Icon(
                                 imageVector = Icons.Rounded.QrCodeScanner,
                                 contentDescription = "Guest QR Self-Orders",
-                                tint = if (pendingSelfOrders.isNotEmpty()) YoWarning else MaterialTheme.colorScheme.onSurface
+                                tint = if (qrAlertTotal > 0) YoWarning else MaterialTheme.colorScheme.onSurface
                             )
                         }
                     }
@@ -426,6 +435,20 @@ fun MainScaffold(
                             config = config
                         )
                     }
+                    composable(AppDestination.MEMBERSHIPS.route) {
+                        MembershipsScreen(
+                            orgId = session.user.orgId,
+                            outletId = session.activeOutlet?.outletId.orEmpty(),
+                            config = config
+                        )
+                    }
+                    composable(AppDestination.ORDER_TRACKING.route) {
+                        LiveOrderTrackingScreen(
+                            orgId = session.user.orgId,
+                            outletId = session.activeOutlet?.outletId.orEmpty(),
+                            config = config
+                        )
+                    }
                     composable(AppDestination.SHIFTS.route) {
                         StaffAndShiftsScreen(
                             orgId = session.user.orgId,
@@ -600,7 +623,9 @@ fun MainScaffold(
                 showSelfOrdersSheet = false
                 showCounterQrDialog = true
             },
-            onDismiss = { showSelfOrdersSheet = false }
+            onDismiss = { showSelfOrdersSheet = false },
+            tableAlerts = tableAlerts,
+            onResolveAlert = { alert -> selfOrdersViewModel.resolveAlert(alert) }
         )
     }
 

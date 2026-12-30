@@ -26,6 +26,8 @@ enum class AppDestination(
     WAITLIST("waitlist", "view-waitlist", "Waitlist", Icons.Rounded.Queue, "waitlist"),
     RESERVATIONS("reservations", "view-reservations", "Reservations", Icons.Rounded.CalendarMonth, "tableReservations"),
     CUSTOMERS("customers", "view-customers", "Customers", Icons.Rounded.Group),
+    MEMBERSHIPS("memberships", "view-customers", "Memberships", Icons.Rounded.CardMembership),
+    ORDER_TRACKING("order_tracking", "view-pos", "Live Track", Icons.Rounded.Timeline),
     SHIFTS("shifts", "view-shifts", "Shifts & Cash", Icons.Rounded.Payments),
     ATTENDANCE("attendance", "view-attendance", "Attendance", Icons.Rounded.EventAvailable, "staffAttendance"),
     SETTINGS("settings", "view-settings", "Settings", Icons.Rounded.Settings),

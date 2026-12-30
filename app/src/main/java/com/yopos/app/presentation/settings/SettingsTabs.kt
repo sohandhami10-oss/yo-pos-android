@@ -720,6 +720,11 @@ fun DigitalMenuBoardTab(
             selfOrderEnabled,
             { v -> onUpdate { it.copy(featureFlags = it.featureFlags + ("selfOrdering" to v)) } }
         )
+        SettingSwitch(
+            "Auto-Accept Self-Orders (Skip Approval)",
+            cfg.selfOrderAutoAccept,
+            { v -> onUpdate { it.copy(selfOrderAutoAccept = v) } }
+        )
         SettingDropdown(
             "Guest Info Fields on Self-Order",
             cfg.selfOrderGuestFields,

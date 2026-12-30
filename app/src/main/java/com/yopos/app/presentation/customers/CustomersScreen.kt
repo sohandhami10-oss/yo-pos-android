@@ -83,54 +83,75 @@ fun CustomersScreen(
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text("Customers & Loyalty", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+            var selectedTab by remember { mutableIntStateOf(0) }
+            Text("Customers, Loyalty & Offers", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
 
-            OutlinedTextField(
-                value = state.searchQuery,
-                onValueChange = viewModel::setSearch,
-                placeholder = { Text("Search by name or phone...") },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
+            TabRow(
+                selectedTabIndex = selectedTab,
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface
+            ) {
+                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Directory (${state.customers.size})") })
+                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Offers & Segments") })
+            }
 
-            if (filtered.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("No customers found.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            if (selectedTab == 1) {
+                LoyaltyOffersView(
+                    segmentCounts = state.segmentCounts,
+                    personalizedOffers = state.personalizedOffers,
+                    campaigns = state.campaigns,
+                    currency = config.currency,
+                    onSaveCampaign = viewModel::saveCampaign,
+                    onDeleteCampaign = viewModel::deleteCampaign
+                )
             } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 84.dp)
-                ) {
-                    items(filtered, key = { it.id }) { cust ->
-                        val (tierName, tierColor) = tierFor(cust)
-                        Surface(
-                            onClick = { viewModel.selectCustomer(cust) },
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                OutlinedTextField(
+                    value = state.searchQuery,
+                    onValueChange = viewModel::setSearch,
+                    placeholder = { Text("Search by name or phone...") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (filtered.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("No customers found.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(bottom = 84.dp)
+                    ) {
+                        items(filtered, key = { it.id }) { cust ->
+                            val (tierName, tierColor) = tierFor(cust)
+                            Surface(
+                                onClick = { viewModel.selectCustomer(cust) },
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text(cust.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                        Surface(shape = RoundedCornerShape(6.dp), color = tierColor.copy(alpha = 0.16f)) {
-                                            Text(tierName, style = MaterialTheme.typography.labelSmall, color = tierColor, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Text(cust.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                            Surface(shape = RoundedCornerShape(6.dp), color = tierColor.copy(alpha = 0.16f)) {
+                                                Text(tierName, style = MaterialTheme.typography.labelSmall, color = tierColor, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                            }
                                         }
+                                        Text("${cust.phone} • ${cust.visits} visits", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    Text("${cust.phone} • ${cust.visits} visits", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text("${cust.loyaltyPoints} pts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = YoEmerald)
-                                    Text(BusinessRules.formatCurrency(cust.totalSpentPaise, config.currency), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text("${cust.loyaltyPoints} pts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = YoEmerald)
+                                        Text(BusinessRules.formatCurrency(cust.totalSpentPaise, config.currency), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
                             }
                         }

@@ -134,6 +134,7 @@ data class OutletConfig(
     val showRatingQrOnPaidBill: Boolean = true,
     val showTaxBreakdownOnBill: Boolean = true,
     val selfOrderGuestFields: String = "OPTIONAL",
+    val selfOrderAutoAccept: Boolean = false,
     val waCountryCode: String = "91",
     val customerCareEmail: String = "kulbdrbudha817@gmail.com",
     val customerCarePhone: String = "+919913536550",
