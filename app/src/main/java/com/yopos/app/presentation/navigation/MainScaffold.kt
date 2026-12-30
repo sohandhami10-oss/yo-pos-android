@@ -42,7 +42,9 @@ import com.yopos.app.domain.model.ThemeModeOption
 import com.yopos.app.presentation.billing.BillingScreen
 import com.yopos.app.presentation.cfd.CfdScreen
 import com.yopos.app.presentation.common.YoPosWordmark
+import com.yopos.app.presentation.common.theme.YoBlue
 import com.yopos.app.presentation.common.theme.YoEmerald
+import com.yopos.app.presentation.common.theme.YoError
 import com.yopos.app.presentation.common.theme.YoWarning
 import com.yopos.app.presentation.customers.CustomersScreen
 import com.yopos.app.presentation.dashboard.DashboardScreen
