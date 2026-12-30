@@ -10,10 +10,16 @@ import javax.inject.Singleton
 
 interface OutboxRepository {
     fun observePendingCount(): Flow<Int>
+    fun observePendingOps(): Flow<List<OutboxOpEntity>>
+    fun observeDeadLetters(): Flow<List<OutboxOpEntity>>
+    fun observeDeadLetterCount(): Flow<Int>
     suspend fun enqueue(orgId: String, outletId: String, type: OutboxOpType, payloadJson: String, maxOutboxSize: Int = 500): String
     suspend fun getPendingOps(): List<OutboxOpEntity>
     suspend fun markSynced(opId: String)
     suspend fun markFailed(opId: String, errorMsg: String, isPermanent: Boolean)
+    suspend fun retryDeadLetter(opId: String)
+    suspend fun retryAllDeadLetters()
+    suspend fun discardOp(opId: String)
 }
 
 @Singleton
@@ -22,6 +28,12 @@ class OutboxRepositoryImpl @Inject constructor(
 ) : OutboxRepository {
 
     override fun observePendingCount(): Flow<Int> = outboxDao.observePendingCount()
+
+    override fun observePendingOps(): Flow<List<OutboxOpEntity>> = outboxDao.observePending()
+
+    override fun observeDeadLetters(): Flow<List<OutboxOpEntity>> = outboxDao.observeDeadLetters()
+
+    override fun observeDeadLetterCount(): Flow<Int> = outboxDao.observeDeadLetterCount()
 
     override suspend fun enqueue(
         orgId: String,
@@ -57,4 +69,10 @@ class OutboxRepositoryImpl @Inject constructor(
 
     override suspend fun markFailed(opId: String, errorMsg: String, isPermanent: Boolean) =
         outboxDao.markFailed(opId, errorMsg.take(200), isPermanent)
+
+    override suspend fun retryDeadLetter(opId: String) = outboxDao.retryDeadLetter(opId)
+
+    override suspend fun retryAllDeadLetters() = outboxDao.retryAllDeadLetters()
+
+    override suspend fun discardOp(opId: String) = outboxDao.discardOp(opId)
 }

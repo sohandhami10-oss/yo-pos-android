@@ -38,6 +38,29 @@ class OutboxSyncManager @Inject constructor(
             .enqueueUniqueWork("yopos_outbox_sync", ExistingWorkPolicy.KEEP, req)
     }
 
+    /** Periodic safety net so pending offline ops survive app kills and device reboots. */
+    fun schedulePeriodicSafetySync() {
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+        val periodic = PeriodicWorkRequestBuilder<OutboxSyncWorker>(15, TimeUnit.MINUTES)
+            .setConstraints(constraints)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .build()
+        WorkManager.getInstance(context)
+            .enqueueUniquePeriodicWork("yopos_outbox_periodic", ExistingPeriodicWorkPolicy.KEEP, periodic)
+    }
+
+    suspend fun retryDeadLetterAndSync(opId: String): Pair<Int, Int> {
+        outboxRepository.retryDeadLetter(opId)
+        return syncPendingOps()
+    }
+
+    suspend fun retryAllDeadLettersAndSync(): Pair<Int, Int> {
+        outboxRepository.retryAllDeadLetters()
+        return syncPendingOps()
+    }
+
     suspend fun syncPendingOps(): Pair<Int, Int> {
         val pending = outboxRepository.getPendingOps()
         var synced = 0
@@ -91,6 +114,45 @@ class OutboxSyncManager @Inject constructor(
                     }
 
                     tx.set(outletCol(FirebasePaths.COL_KOT_TICKETS).document(kotId), kotPayload, SetOptions.merge())
+                    // Seed authoritative orderTracking document atomically on KOT send
+                    val orderId = (kotPayload["orderId"] as? String)?.takeIf { it.isNotBlank() } ?: kotId
+                    val nowMs = System.currentTimeMillis()
+                    val kotItems = (kotPayload["items"] as? List<Map<String, Any?>>).orEmpty()
+                    val trackItems = kotItems.mapIndexed { idx, m ->
+                        mapOf(
+                            "lineId" to ((m["lineKey"] as? String)?.takeIf { it.isNotBlank() } ?: "K_${kotId}_$idx"),
+                            "itemId" to (m["itemId"] as? String).orEmpty(),
+                            "name" to (m["name"] as? String).orEmpty(),
+                            "qty" to ((m["qty"] as? Number)?.toInt() ?: 1),
+                            "pricePaise" to ((m["pricePaise"] as? Number)?.toLong() ?: 0L),
+                            "kotBatchId" to kotId,
+                            "status" to "SENT_TO_KITCHEN",
+                            "prepEtaMins" to 12,
+                            "updatedAtMs" to nowMs
+                        )
+                    }
+                    val estTotal = kotItems.sumOf { ((it["pricePaise"] as? Number)?.toLong() ?: 0L) * ((it["qty"] as? Number)?.toInt() ?: 1) }
+                    tx.set(
+                        outletCol(FirebasePaths.COL_ORDER_TRACKING).document(orderId),
+                        mapOf(
+                            "orderId" to orderId,
+                            "orderNumber" to orderId,
+                            "outletId" to op.outletId,
+                            "tableNo" to ((kotPayload["table"] as? String)?.takeIf { it.isNotBlank() } ?: "COUNTER"),
+                            "channel" to ((kotPayload["channel"] as? String) ?: "DINE_IN"),
+                            "currentStatus" to "KOT_SENT",
+                            "isLive" to true,
+                            "trackingActive" to true,
+                            "canTrack" to true,
+                            "isLocked" to false,
+                            "grandTotalPaise" to estTotal,
+                            "items" to trackItems,
+                            "estimatedRemainingMins" to 14,
+                            "version" to FieldValue.increment(1L),
+                            "updatedAtMs" to nowMs
+                        ),
+                        SetOptions.merge()
+                    )
                     stockSnaps.forEach { (ref, snap, delta) ->
                         if (snap.exists()) {
                             val cur = snap.getDouble("stockQty") ?: 0.0
@@ -157,6 +219,37 @@ class OutboxSyncManager @Inject constructor(
                     if (!tableName.isNullOrBlank()) {
                         tx.delete(outletCol(FirebasePaths.COL_ORDERS).document(tableName))
                     }
+                    // Mirror bill generation / settlement atomically into orderTracking
+                    val invStatusStr = ((invoiceData["status"] as? String) ?: (invoiceData["orderState"] as? String) ?: "UNPAID").uppercase()
+                    val isBillPaid = invStatusStr == "PAID" || invStatusStr == "COMPLETED" || invStatusStr == "SETTLED"
+                    val isBillPartial = invStatusStr == "PARTIALLY_PAID" || invStatusStr == "PARTIAL"
+                    val trackBillOrderId = (invoiceData["orderId"] as? String)?.takeIf { it.isNotBlank() } ?: invoiceId
+                    val billNowMs = System.currentTimeMillis()
+                    tx.set(
+                        outletCol(FirebasePaths.COL_ORDER_TRACKING).document(trackBillOrderId),
+                        mapOf(
+                            "orderId" to trackBillOrderId,
+                            "orderNumber" to ((invoiceData["invoiceNumber"] as? String)?.takeIf { it.isNotBlank() } ?: trackBillOrderId),
+                            "billId" to invoiceId,
+                            "billStatus" to invStatusStr,
+                            "currentStatus" to when {
+                                isBillPaid -> "COMPLETED"
+                                isBillPartial -> "PARTIALLY_PAID"
+                                else -> "BILL_GENERATED"
+                            },
+                            "grandTotalPaise" to ((invoiceData["grandTotalPaise"] as? Number)?.toLong() ?: 0L),
+                            "paidPaise" to ((invoiceData["paidAmountPaise"] as? Number)?.toLong() ?: 0L),
+                            "isLive" to !isBillPaid,
+                            "trackingActive" to !isBillPaid,
+                            "isLocked" to isBillPaid,
+                            "paidAtMs" to if (isBillPaid) billNowMs else null,
+                            "closedAtMs" to if (isBillPaid) billNowMs else null,
+                            "estimatedRemainingMins" to 0,
+                            "version" to FieldValue.increment(1L),
+                            "updatedAtMs" to billNowMs
+                        ),
+                        SetOptions.merge()
+                    )
                     if (!tableId.isNullOrBlank()) {
                         tx.update(
                             outletCol(FirebasePaths.COL_TABLES).document(tableId),

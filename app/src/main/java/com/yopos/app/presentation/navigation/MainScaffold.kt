@@ -63,6 +63,9 @@ import com.yopos.app.presentation.tables.TablesScreen
 import com.yopos.app.presentation.waitlist.WaitlistAndReservationsScreen
 import com.yopos.app.presentation.memberships.MembershipsScreen
 import com.yopos.app.presentation.tracking.LiveOrderTrackingScreen
+import com.yopos.app.data.sync.SyncHealthState
+import com.yopos.app.presentation.sync.OutboxManagerSheet
+import com.yopos.app.presentation.sync.OutboxManagerViewModel
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 
@@ -99,20 +102,29 @@ fun MainScaffold(
     var showQuickPrinterSheet by remember { mutableStateOf(false) }
     var showSelfOrdersSheet by remember { mutableStateOf(false) }
     var showCounterQrDialog by remember { mutableStateOf(false) }
+    var showSyncSheet by remember { mutableStateOf(false) }
     val useNavRail = widthSizeClass != WindowWidthSizeClass.Compact
 
     val context = LocalContext.current
     val selfOrdersViewModel: SelfOrdersViewModel = hiltViewModel()
+    val outboxManagerViewModel: OutboxManagerViewModel = hiltViewModel()
+    val syncSnapshot by outboxManagerViewModel.snapshot.collectAsStateWithLifecycle()
     val pendingSelfOrders by selfOrdersViewModel.pendingOrders.collectAsStateWithLifecycle()
     val tableAlerts by selfOrdersViewModel.tableAlerts.collectAsStateWithLifecycle()
     val selfOrderMsg by selfOrdersViewModel.message.collectAsStateWithLifecycle()
 
     LaunchedEffect(session.user.orgId, session.activeOutlet?.outletId, config.selfOrderAutoAccept) {
+        val activeOutletId = session.activeOutlet?.outletId.orEmpty()
         selfOrdersViewModel.bind(
             newOrgId = session.user.orgId,
-            newOutletId = session.activeOutlet?.outletId.orEmpty(),
+            newOutletId = activeOutletId,
             operator = session.operator,
             autoAcceptEnabled = config.selfOrderAutoAccept
+        )
+        outboxManagerViewModel.bind(
+            orgId = session.user.orgId,
+            outletId = activeOutletId,
+            operatorRole = session.operator.role.key
         )
     }
     LaunchedEffect(selfOrderMsg) {
@@ -193,11 +205,22 @@ fun MainScaffold(
                         }
                     },
                 actions = {
-                    // Online / Outbox badge pill
+                    // Interactive Realtime Sync / Outbox / DLQ badge pill
+                    val pillColor = when (syncSnapshot.syncState) {
+                        SyncHealthState.SYNCED -> if (isOnline) YoEmerald else YoWarning
+                        SyncHealthState.SYNCING -> YoBlue
+                        SyncHealthState.OFFLINE -> YoWarning
+                        SyncHealthState.ATTENTION_DLQ, SyncHealthState.ERROR -> YoError
+                    }
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = (if (isOnline) YoEmerald else YoWarning).copy(alpha = 0.14f),
-                        modifier = Modifier.padding(end = 2.dp)
+                        color = pillColor.copy(alpha = 0.14f),
+                        modifier = Modifier
+                            .padding(end = 2.dp)
+                            .clickable {
+                                onUserInteraction()
+                                showSyncSheet = true
+                            }
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -208,16 +231,17 @@ fun MainScaffold(
                                 modifier = Modifier
                                     .size(7.dp)
                                     .clip(CircleShape)
-                                    .background(if (isOnline) YoEmerald else YoWarning)
+                                    .background(pillColor)
                             )
                             Text(
                                 text = when {
-                                    !isOnline -> "OFFLINE ($pendingOutboxCount)"
-                                    pendingOutboxCount > 0 -> "SYNC ($pendingOutboxCount)"
-                                    else -> "LIVE"
+                                    syncSnapshot.deadLetterCount > 0 -> "DLQ (${syncSnapshot.deadLetterCount})"
+                                    !isOnline -> "OFFLINE (${maxOf(pendingOutboxCount, syncSnapshot.pendingCount)})"
+                                    maxOf(pendingOutboxCount, syncSnapshot.pendingCount) > 0 -> "SYNC (${maxOf(pendingOutboxCount, syncSnapshot.pendingCount)})"
+                                    else -> "SYNCED"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (isOnline) YoEmerald else YoWarning
+                                color = pillColor
                             )
                         }
                     }
@@ -636,6 +660,17 @@ fun MainScaffold(
             outletId = session.activeOutlet?.outletId.orEmpty(),
             tableName = null,
             onDismiss = { showCounterQrDialog = false }
+        )
+    }
+
+    if (showSyncSheet) {
+        OutboxManagerSheet(
+            snapshot = syncSnapshot,
+            onForceSync = outboxManagerViewModel::forceSyncNow,
+            onRetryOp = outboxManagerViewModel::retryDeadLetter,
+            onRetryAllDlq = outboxManagerViewModel::retryAllDeadLetters,
+            onDiscardOp = outboxManagerViewModel::discardDeadLetter,
+            onDismiss = { showSyncSheet = false }
         )
     }
 }
