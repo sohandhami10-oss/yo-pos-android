@@ -2,29 +2,34 @@ package com.yopos.app.presentation.common.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Dark Theme matching YO POS reference UI + deep navy-indigo surfaces
-val YoDarkBackground = Color(0xFF090814)
-val YoDarkSurface = Color(0xFF141226)
-val YoDarkSurfaceElevated = Color(0xFF1D1A36)
-val YoDarkLine = Color(0xFF2B274B)
+// YO POS Commercial Dark Design System
+val YoDarkBackground = Color(0xFF080C14)
+val YoDarkSurface = Color(0xFF101724)
+val YoDarkSurfaceElevated = Color(0xFF171F30)
+val YoDarkLine = Color(0xFF233044)
 
-// Brand & Semantic Accents
-val YoPurple = Color(0xFF7C3AED)
-val YoPurpleDeep = Color(0xFF5B21B6)
-val YoPurpleLight = Color(0xFF8B5CF6)
+// Primary Crimson & Semantic Accents
 val YoCrimson = Color(0xFFDC143C)
+val YoCrimsonDeep = Color(0xFFB01030)
+val YoCrimsonLight = Color(0xFFF43F5E)
 val YoEmerald = Color(0xFF10B981)
 val YoBlue = Color(0xFF3B82F6)
 val YoWarning = Color(0xFFF59E0B)
 val YoError = Color(0xFFEF4444)
 
+// Backward-compatible semantic aliases mapped to the Crimson primary palette
+val YoPurple = YoCrimson
+val YoPurpleDeep = YoCrimsonDeep
+val YoPurpleLight = YoCrimsonLight
+
+// Typography Colors
 val YoDarkText = Color(0xFFF8FAFC)
 val YoDarkMuted = Color(0xFFCBD5E1)
 
 // Light Theme Override
-val YoLightBackground = Color(0xFFF4F3FA)
+val YoLightBackground = Color(0xFFF8FAFC)
 val YoLightSurface = Color(0xFFFFFFFF)
-val YoLightSurfaceElevated = Color(0xFFE9E6F7)
-val YoLightLine = Color(0xFFD4D0EA)
+val YoLightSurfaceElevated = Color(0xFFEEF2F6)
+val YoLightLine = Color(0xFFCBD5E1)
 val YoLightText = Color(0xFF0F172A)
 val YoLightMuted = Color(0xFF475569)

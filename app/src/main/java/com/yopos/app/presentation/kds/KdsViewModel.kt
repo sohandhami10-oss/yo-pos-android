@@ -54,7 +54,7 @@ class KdsViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             while (true) {
-                delay(15_000L)
+                delay(1_000L)
                 _uiState.update { it.copy(nowMs = System.currentTimeMillis()) }
             }
         }
