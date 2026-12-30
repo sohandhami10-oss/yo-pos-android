@@ -1,181 +1,392 @@
 package com.yopos.app.presentation.reports
 
 import android.content.Context
-import android.content.Intent
-import androidx.core.content.FileProvider
+import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.yopos.app.data.model.*
+import com.yopos.app.data.repository.AdminAndStaffRepository
 import com.yopos.app.data.repository.AnalyticsRepository
+import com.yopos.app.data.repository.PosRepository
 import com.yopos.app.domain.model.BillStatus
-import com.yopos.app.domain.model.Invoice
 import com.yopos.app.domain.model.OutletConfig
-import com.yopos.app.domain.usecase.BusinessRules
+import com.yopos.app.domain.usecase.reports.AggregateReportsUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.io.File
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
 import javax.inject.Inject
-
-enum class ReportPreset(val label: String) {
-    TODAY("Today"),
-    YESTERDAY("Yesterday"),
-    LAST_7D("Last 7D"),
-    LAST_30D("Last 30D")
-}
-
-data class ReportRow(
-    val name: String,
-    val count: Int,
-    val amountPaise: Long
-)
 
 data class ReportsUiState(
     val preset: ReportPreset = ReportPreset.TODAY,
-    val invoices: List<Invoice> = emptyList(),
-    val grossPaise: Long = 0L,
-    val discountPaise: Long = 0L,
-    val taxPaise: Long = 0L,
-    val netPaise: Long = 0L,
-    val ticketCount: Int = 0,
-    val itemWise: List<ReportRow> = emptyList(),
-    val categoryWise: List<ReportRow> = emptyList(),
-    val paymentWise: List<ReportRow> = emptyList(),
-    val isLoading: Boolean = false
-)
+    val customStartMs: Long = defaultStartOfTodayMs(),
+    val customEndMs: Long = System.currentTimeMillis(),
+    val rangeLabel: String = ReportPreset.TODAY.label,
+    val activeTab: ReportSectionTab = ReportSectionTab.SUMMARY,
+    val searchQuery: String = "",
+    val sortColumn: ItemSortColumn = ItemSortColumn.NET_SALES,
+    val sortAscending: Boolean = false,
+    val savedPresets: List<SavedReportPreset> = emptyList(),
+    val report: AggregatedReport = AggregatedReport(),
+    val outletComparisons: List<OutletComparisonRow> = emptyList(),
+    val isSuperAdmin: Boolean = false,
+    val isOfflineFallback: Boolean = false,
+    val isLoading: Boolean = false,
+    val isRefreshing: Boolean = false,
+    val isExporting: Boolean = false,
+    val errorMessage: String? = null
+) {
+    val filteredSortedItems: List<ItemSalesRow>
+        get() {
+            val q = searchQuery.trim().lowercase(Locale.US)
+            val filtered = if (q.isEmpty()) {
+                report.itemWise
+            } else {
+                report.itemWise.filter {
+                    it.name.lowercase(Locale.US).contains(q) ||
+                        it.itemCode.lowercase(Locale.US).contains(q) ||
+                        it.category.lowercase(Locale.US).contains(q)
+                }
+            }
+            val sorted = when (sortColumn) {
+                ItemSortColumn.NET_SALES -> filtered.sortedBy { it.netPaise }
+                ItemSortColumn.QTY -> filtered.sortedBy { it.qty }
+                ItemSortColumn.GROSS -> filtered.sortedBy { it.grossPaise }
+                ItemSortColumn.NAME -> filtered.sortedBy { it.name.lowercase(Locale.US) }
+            }
+            return if (sortAscending) sorted else sorted.reversed()
+        }
+
+    val filteredCategories: List<CategorySalesRow>
+        get() {
+            val q = searchQuery.trim().lowercase(Locale.US)
+            return if (q.isEmpty()) report.categoryWise
+            else report.categoryWise.filter { it.category.lowercase(Locale.US).contains(q) }
+        }
+}
+
+private fun defaultStartOfTodayMs(): Long {
+    val cal = Calendar.getInstance()
+    cal.set(Calendar.HOUR_OF_DAY, 0)
+    cal.set(Calendar.MINUTE, 0)
+    cal.set(Calendar.SECOND, 0)
+    cal.set(Calendar.MILLISECOND, 0)
+    return cal.timeInMillis
+}
 
 @HiltViewModel
 class ReportsViewModel @Inject constructor(
-    private val analyticsRepo: AnalyticsRepository
+    @ApplicationContext private val appContext: Context,
+    private val analyticsRepo: AnalyticsRepository,
+    private val posRepo: PosRepository,
+    private val adminRepo: AdminAndStaffRepository,
+    private val aggregateReportsUseCase: AggregateReportsUseCase
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(ReportsUiState())
+    private val prefs by lazy {
+        appContext.getSharedPreferences("yopos_report_presets", Context.MODE_PRIVATE)
+    }
+
+    private val _uiState = MutableStateFlow(ReportsUiState(savedPresets = loadSavedPresets()))
     val uiState: StateFlow<ReportsUiState> = _uiState.asStateFlow()
 
     private var currentOrgId = "default_org"
     private var currentOutletId = ""
+    private var currentConfig = OutletConfig()
+    private var hasBound = false
 
-    fun bind(orgId: String, outletId: String) {
-        if (currentOrgId == orgId && currentOutletId == outletId && _uiState.value.invoices.isNotEmpty()) return
+    fun bind(orgId: String, outletId: String, config: OutletConfig, isSuperAdmin: Boolean) {
+        val changed = !hasBound || currentOrgId != orgId || currentOutletId != outletId || _uiState.value.isSuperAdmin != isSuperAdmin
         currentOrgId = orgId
         currentOutletId = outletId
-        loadPreset(_uiState.value.preset)
+        currentConfig = config
+        if (!changed) return
+        hasBound = true
+        _uiState.update { it.copy(isSuperAdmin = isSuperAdmin) }
+        loadReport(isRefresh = false)
     }
 
-    fun loadPreset(preset: ReportPreset) {
-        _uiState.update { it.copy(preset = preset, isLoading = true) }
-        val (startMs, endMs) = boundsFor(preset)
+    fun selectPreset(preset: ReportPreset) {
+        _uiState.update { it.copy(preset = preset) }
+        if (preset != ReportPreset.CUSTOM) {
+            loadReport(isRefresh = false)
+        }
+    }
+
+    fun setCustomRange(startMs: Long, endMs: Long) {
+        val s = minOf(startMs, endMs)
+        val e = maxOf(startMs, endMs)
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = e
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+            set(Calendar.MILLISECOND, 999)
+        }
+        val startCal = Calendar.getInstance().apply {
+            timeInMillis = s
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        _uiState.update {
+            it.copy(
+                preset = ReportPreset.CUSTOM,
+                customStartMs = startCal.timeInMillis,
+                customEndMs = cal.timeInMillis
+            )
+        }
+        loadReport(isRefresh = false)
+    }
+
+    fun selectTab(tab: ReportSectionTab) {
+        _uiState.update { it.copy(activeTab = tab) }
+    }
+
+    fun updateSearchQuery(query: String) {
+        _uiState.update { it.copy(searchQuery = query) }
+    }
+
+    fun toggleSort(column: ItemSortColumn) {
+        _uiState.update { st ->
+            if (st.sortColumn == column) st.copy(sortAscending = !st.sortAscending)
+            else st.copy(sortColumn = column, sortAscending = column == ItemSortColumn.NAME)
+        }
+    }
+
+    fun saveCurrentPreset(name: String) {
+        val clean = name.trim()
+        if (clean.isBlank()) return
+        val st = _uiState.value
+        val newPreset = SavedReportPreset(
+            id = UUID.randomUUID().toString(),
+            name = clean,
+            preset = st.preset,
+            customStartMs = st.customStartMs,
+            customEndMs = st.customEndMs,
+            searchQuery = st.searchQuery
+        )
+        val updated = (listOf(newPreset) + st.savedPresets).take(12)
+        persistSavedPresets(updated)
+        _uiState.update { it.copy(savedPresets = updated) }
+        Toast.makeText(appContext, "Saved preset \"$clean\"", Toast.LENGTH_SHORT).show()
+    }
+
+    fun applySavedPreset(preset: SavedReportPreset) {
+        _uiState.update {
+            it.copy(
+                preset = preset.preset,
+                customStartMs = if (preset.customStartMs > 0L) preset.customStartMs else it.customStartMs,
+                customEndMs = if (preset.customEndMs > 0L) preset.customEndMs else it.customEndMs,
+                searchQuery = preset.searchQuery
+            )
+        }
+        loadReport(isRefresh = false)
+    }
+
+    fun deleteSavedPreset(id: String) {
+        val updated = _uiState.value.savedPresets.filterNot { it.id == id }
+        persistSavedPresets(updated)
+        _uiState.update { it.copy(savedPresets = updated) }
+    }
+
+    fun refresh() {
+        loadReport(isRefresh = true)
+    }
+
+    private fun loadReport(isRefresh: Boolean) {
+        val st = _uiState.value
+        val (startMs, endMs) = boundsFor(st.preset, st.customStartMs, st.customEndMs)
+        val label = formatRangeLabel(st.preset, startMs, endMs)
+
+        _uiState.update {
+            it.copy(
+                rangeLabel = label,
+                isLoading = !isRefresh,
+                isRefreshing = isRefresh,
+                errorMessage = null
+            )
+        }
+
         viewModelScope.launch {
-            val all = analyticsRepo.fetchInvoicesInRange(currentOrgId, currentOutletId, startMs, endMs)
-            val paid = all.filter { it.status == BillStatus.PAID || it.status == BillStatus.PARTIALLY_PAID }
-
-            val gross = paid.sumOf { it.subtotalPaise }
-            val disc = paid.sumOf { it.discountPaise }
-            val tax = paid.sumOf { it.taxPaise }
-            val net = paid.sumOf { it.grandTotalPaise }
-
-            val itemMap = linkedMapOf<String, Pair<Int, Long>>()
-            val catMap = linkedMapOf<String, Pair<Int, Long>>()
-            val payMap = linkedMapOf<String, Pair<Int, Long>>()
-
-            paid.forEach { inv ->
-                inv.items.forEach { it ->
-                    val prevI = itemMap[it.name] ?: (0 to 0L)
-                    itemMap[it.name] = (prevI.first + it.qty) to (prevI.second + it.pricePaise * it.qty)
-
-                    val cat = it.category.ifBlank { "General" }
-                    val prevC = catMap[cat] ?: (0 to 0L)
-                    catMap[cat] = (prevC.first + it.qty) to (prevC.second + it.pricePaise * it.qty)
-                }
-
-                if (inv.payments.isNotEmpty()) {
-                    inv.payments.forEach { p ->
-                        val prevP = payMap[p.method] ?: (0 to 0L)
-                        payMap[p.method] = (prevP.first + 1) to (prevP.second + p.amountPaise)
+            try {
+                var offlineFallback = false
+                var invoices = analyticsRepo.fetchInvoicesInRange(currentOrgId, currentOutletId, startMs, endMs)
+                if (invoices.isEmpty()) {
+                    val cached = runCatching {
+                        posRepo.observeRecentInvoices(currentOutletId).first()
+                    }.getOrDefault(emptyList())
+                        .filter { it.timestampMs in startMs..endMs }
+                    if (cached.isNotEmpty()) {
+                        invoices = cached
+                        offlineFallback = true
                     }
-                } else {
-                    val m = inv.paymentMethod.ifBlank { "UNSPECIFIED" }
-                    val prevP = payMap[m] ?: (0 to 0L)
-                    payMap[m] = (prevP.first + 1) to (prevP.second + inv.grandTotalPaise)
                 }
-            }
 
-            _uiState.update {
-                it.copy(
-                    invoices = paid,
-                    grossPaise = gross,
-                    discountPaise = disc,
-                    taxPaise = tax,
-                    netPaise = net,
-                    ticketCount = paid.size,
-                    itemWise = itemMap.entries.map { e -> ReportRow(e.key, e.value.first, e.value.second) }
-                        .sortedByDescending { r -> r.amountPaise },
-                    categoryWise = catMap.entries.map { e -> ReportRow(e.key, e.value.first, e.value.second) }
-                        .sortedByDescending { r -> r.amountPaise },
-                    paymentWise = payMap.entries.map { e -> ReportRow(e.key, e.value.first, e.value.second) }
-                        .sortedByDescending { r -> r.amountPaise },
-                    isLoading = false
-                )
+                val aggregated = aggregateReportsUseCase(invoices, currentConfig)
+
+                val outletRows = if (st.isSuperAdmin) {
+                    runCatching {
+                        val outlets = adminRepo.observeAllOrgOutlets(currentOrgId).first()
+                        outlets.map { o ->
+                            val oInvs = analyticsRepo.fetchInvoicesInRange(currentOrgId, o.outletId, startMs, endMs)
+                                .filter { it.status == BillStatus.PAID || it.status == BillStatus.PARTIALLY_PAID }
+                            OutletComparisonRow(
+                                outletId = o.outletId,
+                                outletName = o.name.ifBlank { o.outletId },
+                                orderCount = oInvs.size,
+                                revenuePaise = oInvs.sumOf { it.grandTotalPaise }
+                            )
+                        }.sortedByDescending { it.revenuePaise }
+                    }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+
+                _uiState.update {
+                    it.copy(
+                        report = aggregated,
+                        outletComparisons = outletRows,
+                        isOfflineFallback = offlineFallback,
+                        isLoading = false,
+                        isRefreshing = false
+                    )
+                }
+            } catch (t: Throwable) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isRefreshing = false,
+                        errorMessage = t.message ?: "Failed to load report"
+                    )
+                }
             }
         }
     }
 
     fun exportCsv(context: Context, config: OutletConfig) {
         val st = _uiState.value
-        val dir = File(context.cacheDir, "invoices").apply { mkdirs() }
-        val file = File(dir, "yopos_report_${st.preset.name.lowercase()}.csv")
-        val sb = StringBuilder()
-        sb.appendLine("Invoice,Table,Channel,Subtotal,Discount,Tax,Total,Method")
-        st.invoices.forEach { inv ->
-            sb.appendLine(
-                "${inv.invoiceNumber},${inv.table ?: ""},${inv.channel.key}," +
-                    "${BusinessRules.toRupeesString(inv.subtotalPaise)}," +
-                    "${BusinessRules.toRupeesString(inv.discountPaise)}," +
-                    "${BusinessRules.toRupeesString(inv.taxPaise)}," +
-                    "${BusinessRules.toRupeesString(inv.grandTotalPaise)}," +
-                    inv.paymentMethod
-            )
-        }
-        file.writeText(sb.toString())
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/csv"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "${config.resName} Sales Report (${st.preset.label})")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        runCatching {
-            context.startActivity(Intent.createChooser(intent, "Export Sales CSV"))
+        ReportsExportHelper.exportCsv(context, config, st.rangeLabel, st.report)
+    }
+
+    fun exportXlsx(context: Context, config: OutletConfig) {
+        val st = _uiState.value
+        viewModelScope.launch {
+            _uiState.update { it.copy(isExporting = true) }
+            ReportsExportHelper.exportXlsx(context, config, st.rangeLabel, st.report)
+            _uiState.update { it.copy(isExporting = false) }
         }
     }
 
-    private fun boundsFor(preset: ReportPreset): Pair<Long, Long> {
+    fun printPdf(context: Context, config: OutletConfig) {
+        val st = _uiState.value
+        viewModelScope.launch {
+            _uiState.update { it.copy(isExporting = true) }
+            ReportsExportHelper.printPdfReport(context, config, st.rangeLabel, st.report)
+            _uiState.update { it.copy(isExporting = false) }
+        }
+    }
+
+    private fun boundsFor(preset: ReportPreset, customStart: Long, customEnd: Long): Pair<Long, Long> {
         val cal = Calendar.getInstance()
+        val now = System.currentTimeMillis()
+        fun startOfDay(c: Calendar): Long {
+            c.set(Calendar.HOUR_OF_DAY, 0)
+            c.set(Calendar.MINUTE, 0)
+            c.set(Calendar.SECOND, 0)
+            c.set(Calendar.MILLISECOND, 0)
+            return c.timeInMillis
+        }
         return when (preset) {
-            ReportPreset.TODAY -> {
-                cal.set(Calendar.HOUR_OF_DAY, 0); cal.set(Calendar.MINUTE, 0); cal.set(Calendar.SECOND, 0)
-                cal.timeInMillis to System.currentTimeMillis()
-            }
+            ReportPreset.TODAY -> startOfDay(cal) to now
             ReportPreset.YESTERDAY -> {
                 cal.add(Calendar.DAY_OF_YEAR, -1)
-                cal.set(Calendar.HOUR_OF_DAY, 0); cal.set(Calendar.MINUTE, 0); cal.set(Calendar.SECOND, 0)
-                val s = cal.timeInMillis
-                cal.set(Calendar.HOUR_OF_DAY, 23); cal.set(Calendar.MINUTE, 59); cal.set(Calendar.SECOND, 59)
+                val s = startOfDay(cal)
+                cal.set(Calendar.HOUR_OF_DAY, 23)
+                cal.set(Calendar.MINUTE, 59)
+                cal.set(Calendar.SECOND, 59)
+                cal.set(Calendar.MILLISECOND, 999)
                 s to cal.timeInMillis
             }
-            ReportPreset.LAST_7D -> {
-                cal.add(Calendar.DAY_OF_YEAR, -6)
-                cal.set(Calendar.HOUR_OF_DAY, 0); cal.set(Calendar.MINUTE, 0); cal.set(Calendar.SECOND, 0)
-                cal.timeInMillis to System.currentTimeMillis()
+            ReportPreset.THIS_WEEK -> {
+                cal.firstDayOfWeek = Calendar.MONDAY
+                cal.set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
+                startOfDay(cal) to now
+            }
+            ReportPreset.THIS_MONTH -> {
+                cal.set(Calendar.DAY_OF_MONTH, 1)
+                startOfDay(cal) to now
+            }
+            ReportPreset.QUARTER -> {
+                val qMonth = (cal.get(Calendar.MONTH) / 3) * 3
+                cal.set(Calendar.MONTH, qMonth)
+                cal.set(Calendar.DAY_OF_MONTH, 1)
+                startOfDay(cal) to now
             }
             ReportPreset.LAST_30D -> {
                 cal.add(Calendar.DAY_OF_YEAR, -29)
-                cal.set(Calendar.HOUR_OF_DAY, 0); cal.set(Calendar.MINUTE, 0); cal.set(Calendar.SECOND, 0)
-                cal.timeInMillis to System.currentTimeMillis()
+                startOfDay(cal) to now
             }
+            ReportPreset.CUSTOM -> customStart to customEnd
+        }
+    }
+
+    private fun formatRangeLabel(preset: ReportPreset, startMs: Long, endMs: Long): String {
+        if (preset != ReportPreset.CUSTOM) return preset.label
+        val fmt = SimpleDateFormat("dd MMM", Locale.US)
+        return "${fmt.format(Date(startMs))} - ${fmt.format(Date(endMs))}"
+    }
+
+    private fun loadSavedPresets(): List<SavedReportPreset> = runCatching {
+        val raw = prefs.getString("presets_json", null) ?: return@runCatching emptyList()
+        val arr = JSONArray(raw)
+        buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val pName = o.optString("preset", ReportPreset.TODAY.name)
+                val enumVal = runCatching { ReportPreset.valueOf(pName) }.getOrDefault(ReportPreset.TODAY)
+                add(
+                    SavedReportPreset(
+                        id = o.optString("id", UUID.randomUUID().toString()),
+                        name = o.optString("name", "Preset"),
+                        preset = enumVal,
+                        customStartMs = o.optLong("customStartMs", 0L),
+                        customEndMs = o.optLong("customEndMs", 0L),
+                        searchQuery = o.optString("searchQuery", "")
+                    )
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    private fun persistSavedPresets(list: List<SavedReportPreset>) {
+        runCatching {
+            val arr = JSONArray()
+            list.forEach { p ->
+                arr.put(
+                    JSONObject().apply {
+                        put("id", p.id)
+                        put("name", p.name)
+                        put("preset", p.preset.name)
+                        put("customStartMs", p.customStartMs)
+                        put("customEndMs", p.customEndMs)
+                        put("searchQuery", p.searchQuery)
+                    }
+                )
+            }
+            prefs.edit().putString("presets_json", arr.toString()).apply()
         }
     }
 }

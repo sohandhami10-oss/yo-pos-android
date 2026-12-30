@@ -371,7 +371,8 @@ fun MainScaffold(
                         ReportsScreen(
                             orgId = session.user.orgId,
                             outletId = session.activeOutlet?.outletId.orEmpty(),
-                            config = config
+                            config = config,
+                            isSuperAdmin = session.isSuperAdmin
                         )
                     }
                     composable(AppDestination.CUSTOMERS.route) {

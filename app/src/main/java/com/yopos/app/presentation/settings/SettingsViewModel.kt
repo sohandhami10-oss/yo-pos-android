@@ -490,6 +490,22 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun testQrPrint(printerCfg: SavedPrinterConfig, outletConfig: OutletConfig) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val res = printerManager.testQrPrint(printerCfg, outletConfig)
+            _uiState.update {
+                it.copy(
+                    isBusy = false,
+                    message = res.fold(
+                        onSuccess = { "Test QR print sent (${printerCfg.paperWidth})!" },
+                        onFailure = { e -> "Test QR print failed: ${e.message}" }
+                    )
+                )
+            }
+        }
+    }
+
     fun saveOutletConfig(updates: Map<String, Any?>) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }

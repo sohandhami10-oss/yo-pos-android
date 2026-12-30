@@ -337,6 +337,88 @@ class EscPosPrinterManager @Inject constructor(
         }
     }
 
+    /**
+     * Prints a dedicated QR verification slip using native ESC/POS GS ( k commands
+     * sized appropriately for 58mm (moduleSize=5) or 80mm (moduleSize=7) paper.
+     */
+    suspend fun testQrPrint(
+        printer: SavedPrinterConfig,
+        config: OutletConfig
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(printer.mode != "NONE") { "Select Bluetooth, USB or Network mode first" }
+            require(printer.address.isNotBlank()) { "Select or enter a printer first" }
+            val is58mm = printer.paperWidth == "58mm"
+            val lineLen = if (is58mm) 32 else 48
+            val moduleSize = if (is58mm) 5 else 7
+            val vpa = config.upiVpa.trim().ifBlank { "test@upi" }
+            val merchant = config.upiMerchantName.ifBlank { config.resName.ifBlank { "YO POS" } }.trim()
+            val payload = "upi://pay?pa=$vpa&pn=${merchant.replace(" ", "%20")}&am=1.00&cu=INR&tn=QRTest"
+
+            val out = ByteArrayOutputStream()
+            fun cmd(vararg b: Int) = b.forEach { out.write(it) }
+            fun text(s: String) = out.write((s + "\n").toByteArray(Charsets.US_ASCII))
+
+            cmd(0x1B, 0x40) // Init
+            cmd(0x1B, 0x61, 0x01) // Center
+            cmd(0x1B, 0x45, 0x01, 0x1D, 0x21, 0x01)
+            text(config.resName.ifBlank { "YO POS" })
+            cmd(0x1D, 0x21, 0x00, 0x1B, 0x45, 0x00)
+            text("-".repeat(lineLen))
+            cmd(0x1B, 0x45, 0x01)
+            text("SCAN & PAY")
+            cmd(0x1B, 0x45, 0x00)
+            out.write(0x0A)
+            out.write(generateQRBytes(payload, moduleSize))
+            out.write(0x0A)
+            cmd(0x1B, 0x61, 0x01)
+            text("Merchant: ${merchant.take(lineLen - 10)}")
+            text("UPI: ${vpa.take(lineLen - 5)}")
+            text("Test Amount: Rs.1.00 (${printer.paperWidth})")
+            text("Module Size: $moduleSize")
+            text("-".repeat(lineLen))
+            text("QR TEST OK - Scan to verify")
+            text("\n\n\n")
+            cmd(0x1D, 0x56, 0x00)
+
+            sendToPrinter(printer, out.toByteArray())
+        }
+    }
+
+    /**
+     * Builds standard ESC/POS GS ( k QR Code byte sequence:
+     * 1. Select Model 2 (fn 165)
+     * 2. Set module size (fn 167: 4-5 for 58mm, 6-8 for 80mm)
+     * 3. Set error correction level M (fn 169: 49)
+     * 4. Store QR payload bytes (fn 180)
+     * 5. Print QR symbol (fn 181)
+     */
+    fun generateQRBytes(payload: String, moduleSize: Int): ByteArray {
+        val dataBytes = payload.toByteArray(Charsets.UTF_8)
+        val clampedSize = moduleSize.coerceIn(3, 8)
+        val storeLen = dataBytes.size + 3
+        val pL = storeLen and 0xFF
+        val pH = (storeLen shr 8) and 0xFF
+
+        val out = ByteArrayOutputStream()
+        // Ensure centered alignment with quiet top margin
+        out.write(byteArrayOf(0x1B, 0x61, 0x01)) // ESC a 1 (Center)
+        // 1. Select QR Model 2: GS ( k 4 0 49 65 50 0
+        out.write(byteArrayOf(0x1D, 0x28, 0x6B, 0x04, 0x00, 0x31, 0x41, 0x32, 0x00))
+        // 2. Set module size: GS ( k 3 0 49 67 n
+        out.write(byteArrayOf(0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x43, clampedSize.toByte()))
+        // 3. Set error correction level M (49): GS ( k 3 0 49 69 49
+        out.write(byteArrayOf(0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x45, 0x31))
+        // 4. Store data in symbol storage area: GS ( k pL pH 49 80 48 <data>
+        out.write(byteArrayOf(0x1D, 0x28, 0x6B, pL.toByte(), pH.toByte(), 0x31, 0x50, 0x30))
+        out.write(dataBytes)
+        // 5. Print QR code symbol: GS ( k 3 0 49 81 48
+        out.write(byteArrayOf(0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x51, 0x30))
+        // Quiet bottom margin
+        out.write(0x0A)
+        return out.toByteArray()
+    }
+
     private fun sendToPrinter(printer: SavedPrinterConfig, data: ByteArray) {
         when {
             printer.mode.equals("NETWORK", ignoreCase = true) -> {
@@ -550,20 +632,39 @@ class EscPosPrinterManager @Inject constructor(
         }
         text("-".repeat(lineLen))
 
-        val qrInfo = UpiQrGenerator.resolveBillQr(invoice, config)
-        val qrBmp = qrInfo?.let {
-            UpiQrGenerator.generateQrBitmap(it.content, if (is58mm) 168 else 208)
+        // Print native ESC/POS QR code (crisp vector modules — never truncated on 58mm/80mm)
+        val qrInfo = if (config.showQrOnPrintedBill) {
+            UpiQrGenerator.resolveBillQr(invoice, config)
+        } else null
+        val isPaidCash = invoice.status == com.yopos.app.domain.model.BillStatus.PAID &&
+            invoice.paymentMethod.equals("CASH", ignoreCase = true)
+        val dueAmountPaise = invoice.remainingPaise.takeIf { it > 0 } ?: invoice.grandTotalPaise
+        val shouldPrintQr = qrInfo != null && when (qrInfo.mode) {
+            BillQrMode.PAYMENT -> config.upiQrEnabled && dueAmountPaise > 0L && !isPaidCash &&
+                invoice.status != com.yopos.app.domain.model.BillStatus.PAID
+            BillQrMode.RATING -> config.showRatingQrOnPaidBill
         }
-        if (qrInfo != null && qrBmp != null) {
+
+        if (shouldPrintQr && qrInfo != null) {
+            val moduleSize = if (is58mm) 5 else 7
+            val headerLabel = if (qrInfo.mode == BillQrMode.PAYMENT) "SCAN & PAY" else "RATE YOUR EXPERIENCE"
             cmd(0x1B, 0x61, 0x01, 0x1B, 0x45, 0x01)
-            text(qrInfo.title)
+            text(headerLabel)
             cmd(0x1B, 0x45, 0x00)
-            out.write(bitmapToEscPosRaster(qrBmp, if (is58mm) 168 else 208, 208))
-            runCatching { qrBmp.recycle() }
             out.write(0x0A)
-            cmd(0x1B, 0x40)
+            out.write(generateQRBytes(qrInfo.content, moduleSize))
             cmd(0x1B, 0x61, 0x01)
-            text(qrInfo.subtitle.take(lineLen))
+            if (qrInfo.mode == BillQrMode.PAYMENT) {
+                val merchant = config.upiMerchantName.ifBlank { config.resName.ifBlank { "YO POS" } }
+                val amountStr = BusinessRules.toRupeesString(dueAmountPaise)
+                text(merchant.take(lineLen))
+                if (config.upiVpa.isNotBlank()) text("UPI: ${config.upiVpa.take(lineLen - 5)}")
+                cmd(0x1B, 0x45, 0x01)
+                text("Amount: $curr$amountStr")
+                cmd(0x1B, 0x45, 0x00)
+            } else {
+                text("Scan to share your feedback!")
+            }
             text("-".repeat(lineLen))
         }
 

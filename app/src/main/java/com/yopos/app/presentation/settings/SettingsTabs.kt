@@ -453,6 +453,22 @@ fun HardwarePrintersTab(
                 }
             }
         }
+
+        OutlinedButton(
+            onClick = {
+                viewModel.testQrPrint(
+                    saved.copy(paperWidth = paperWidth, autoPrintBill = autoBill, autoPrintKot = autoKot),
+                    state.draftConfig
+                )
+            },
+            enabled = saved.isConfigured && !state.isBusy,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().height(44.dp)
+        ) {
+            Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp), tint = YoEmerald)
+            Spacer(Modifier.width(6.dp))
+            Text("Test QR Print ($paperWidth)", fontWeight = FontWeight.Bold, color = YoEmerald)
+        }
     }
 
     if (state.usbPrinters.isNotEmpty()) {

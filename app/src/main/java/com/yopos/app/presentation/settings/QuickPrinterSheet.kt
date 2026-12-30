@@ -251,6 +251,22 @@ fun QuickPrinterSheet(
                 }
             }
 
+            OutlinedButton(
+                onClick = {
+                    viewModel.testQrPrint(
+                        saved.copy(paperWidth = paperWidth, autoPrintBill = autoBill, autoPrintKot = autoKot),
+                        config
+                    )
+                },
+                enabled = saved.isConfigured && !state.isBusy,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().height(42.dp)
+            ) {
+                Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(17.dp), tint = YoEmerald)
+                Spacer(Modifier.width(6.dp))
+                Text("Test QR Print ($paperWidth)", fontWeight = FontWeight.Bold, color = YoEmerald)
+            }
+
             // Paired & Discovered Bluetooth Printers
             if (state.pairedPrinters.isNotEmpty() || state.discoveredPrinters.isNotEmpty()) {
                 Text("Available Bluetooth Printers", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
