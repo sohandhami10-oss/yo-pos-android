@@ -49,6 +49,7 @@ object FirebasePaths {
     const val COL_MEMBERSHIP_USAGE = "membershipUsage"
     const val COL_TABLE_ALERTS = "tableAlerts"
     const val COL_OUTLET_TARGETS = "outletTargets"
+    const val COL_ORDER_TRACKING = "orderTracking"
 
     // Legacy fallback path from index.html line 6383
     fun legacyUserDoc(uid: String): String = "restaurants/default_restaurant/users/$uid"

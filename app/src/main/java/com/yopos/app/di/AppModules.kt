@@ -132,4 +132,10 @@ abstract class RepositoryModule {
     abstract fun bindAdvancedFeaturesRepository(
         impl: com.yopos.app.data.repository.AdvancedFeaturesRepositoryImpl
     ): com.yopos.app.data.repository.AdvancedFeaturesRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindOrderLifecycleRepository(
+        impl: com.yopos.app.data.repository.OrderLifecycleRepositoryImpl
+    ): com.yopos.app.data.repository.OrderLifecycleRepository
 }

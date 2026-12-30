@@ -353,10 +353,31 @@ class OperationsRepositoryImpl @Inject constructor(
             "updatedAt" to FieldValue.serverTimestamp()
         )
         if (nextStatus == KotStatus.READY) upd["readyAt"] = FieldValue.serverTimestamp()
-        firestore.collection(FirebasePaths.outletCollection(orgId, outletId, FirebasePaths.COL_KOT_TICKETS))
+        val kotRef = firestore.collection(FirebasePaths.outletCollection(orgId, outletId, FirebasePaths.COL_KOT_TICKETS))
             .document(kotId)
-            .update(upd)
-            .await()
+        kotRef.update(upd).await()
+        // Mirror into single-source-of-truth orderTracking doc (non-fatal if absent)
+        runCatching {
+            val mappedOrderStatus = when (nextStatus) {
+                KotStatus.NEW -> "KOT_SENT"
+                KotStatus.PREPARING -> "PREPARING"
+                KotStatus.READY -> "READY"
+                KotStatus.COMPLETED -> "SERVED"
+                KotStatus.VOID -> "VOIDED"
+            }
+            val closed = mappedOrderStatus == "VOIDED"
+            val trackingRef = firestore.collection(FirebasePaths.outletCollection(orgId, outletId, FirebasePaths.COL_ORDER_TRACKING))
+                .document(kotId)
+            val trackingUpd = mutableMapOf<String, Any?>(
+                "currentStatus" to mappedOrderStatus,
+                "isLive" to !closed,
+                "trackingActive" to !closed,
+                "isLocked" to closed,
+                "updatedAtMs" to System.currentTimeMillis()
+            )
+            if (closed) trackingUpd["closedAtMs"] = System.currentTimeMillis()
+            trackingRef.set(trackingUpd, com.google.firebase.firestore.SetOptions.merge()).await()
+        }
         Unit
     }
 

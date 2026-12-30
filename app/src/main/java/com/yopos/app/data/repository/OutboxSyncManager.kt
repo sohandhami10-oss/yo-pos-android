@@ -238,6 +238,29 @@ class OutboxSyncManager @Inject constructor(
                     }
                     tx.update(invRef, upd)
 
+                    // Keep single-source-of-truth orderTracking doc synchronized atomically
+                    val trackOrderId = invSnap.getString("orderId")?.takeIf { it.isNotBlank() } ?: invoiceId
+                    val nowMs = System.currentTimeMillis()
+                    tx.set(
+                        outletCol(FirebasePaths.COL_ORDER_TRACKING).document(trackOrderId),
+                        mapOf(
+                            "orderId" to trackOrderId,
+                            "billId" to invoiceId,
+                            "billStatus" to nextStatus,
+                            "currentStatus" to if (isFullyPaid) "COMPLETED" else "PARTIALLY_PAID",
+                            "grandTotalPaise" to grandTotal,
+                            "paidPaise" to nextPaid,
+                            "isLive" to !isFullyPaid,
+                            "trackingActive" to !isFullyPaid,
+                            "isLocked" to isFullyPaid,
+                            "paidAtMs" to if (isFullyPaid) nowMs else null,
+                            "closedAtMs" to if (isFullyPaid) nowMs else null,
+                            "estimatedRemainingMins" to 0,
+                            "updatedAtMs" to nowMs
+                        ),
+                        SetOptions.merge()
+                    )
+
                     if (isFullyPaid) {
                         val tableName = invSnap.getString("table")
                         if (channel == "DINE_IN" && !tableId.isNullOrBlank()) {
@@ -294,13 +317,33 @@ class OutboxSyncManager @Inject constructor(
                         )
                     }
                     kotIds.forEach { kid ->
+                        val nowMs = System.currentTimeMillis()
                         tx.update(
                             outletCol(FirebasePaths.COL_KOT_TICKETS).document(kid),
                             mapOf(
                                 "status" to "VOID",
+                                "orderState" to "VOIDED",
+                                "isLive" to false,
+                                "trackingActive" to false,
+                                "closedAtMs" to nowMs,
                                 "voidReason" to reason,
                                 "updatedAt" to FieldValue.serverTimestamp()
                             )
+                        )
+                        tx.set(
+                            outletCol(FirebasePaths.COL_ORDER_TRACKING).document(kid),
+                            mapOf(
+                                "orderId" to kid,
+                                "currentStatus" to "VOIDED",
+                                "billStatus" to "VOIDED",
+                                "isLive" to false,
+                                "trackingActive" to false,
+                                "isLocked" to true,
+                                "closedAtMs" to nowMs,
+                                "estimatedRemainingMins" to 0,
+                                "updatedAtMs" to nowMs
+                            ),
+                            SetOptions.merge()
                         )
                     }
                 }
