@@ -475,9 +475,8 @@ private fun CfdWelcomeIdleView(
             else -> "Good Evening!"
         }
     }
-    val menuQrContent = remember(config.resName, config.ratingQrUrl) {
-        config.ratingQrUrl.takeIf { it.isNotBlank() }
-            ?: "https://yopos.app/menu?outlet=${URLEncoder.encode(config.resName.ifBlank { "YO POS" }, "UTF-8")}"
+    val menuQrContent = remember(config.orgId, config.outletId, config.ratingQrUrl, config.feedbackUrl) {
+        UpiQrGenerator.buildMenuUrl(config)
     }
     val menuQrBmp = remember(menuQrContent) {
         UpiQrGenerator.generateQrBitmap(menuQrContent, 360)
@@ -1181,9 +1180,11 @@ private fun CfdPaidThankYouView(
     config: OutletConfig,
     state: CfdDisplayState
 ) {
-    val ratingUrl = remember(config.ratingQrUrl, config.resName, state.orderRef) {
-        config.ratingQrUrl.takeIf { it.isNotBlank() }
-            ?: "https://yopos.app/rate?outlet=${URLEncoder.encode(config.resName.ifBlank { "YO POS" }, "UTF-8")}&bill=${URLEncoder.encode(state.orderRef, "UTF-8")}"
+    val ratingUrl = remember(config.orgId, config.outletId, config.ratingQrUrl, config.feedbackUrl, config.feedbackExpiryHours, state.orderRef) {
+        UpiQrGenerator.buildFeedbackUrl(
+            invoiceId = state.orderRef,
+            config = config
+        )
     }
     val ratingQrBmp = remember(ratingUrl) { UpiQrGenerator.generateQrBitmap(ratingUrl, 360) }
 

@@ -178,6 +178,8 @@ class SettingsViewModel @Inject constructor(
             "showPaymentQrOnBill" to cfg.showPaymentQrOnBill,
             "showRatingQrOnPaidBill" to cfg.showRatingQrOnPaidBill,
             "ratingQrUrl" to cfg.ratingQrUrl.trim(),
+            "feedbackUrl" to cfg.ratingQrUrl.trim(),
+            "feedbackExpiryHours" to cfg.feedbackExpiryHours.coerceAtLeast(1),
             // Security & Tutorial
             "posPinLock" to cfg.posPinLock,
             "managerPin" to cfg.managerPin.trim(),

@@ -106,9 +106,8 @@ fun TokenTvView(
         else tickets.map { ((nowMs - it.timestampMs) / 60_000L).coerceAtLeast(1L) }.average().toInt().coerceIn(3, 45)
     }
 
-    val menuQrContent = remember(config.resName, config.ratingQrUrl) {
-        config.ratingQrUrl.takeIf { it.isNotBlank() }
-            ?: "https://yopos.app/menu?outlet=${URLEncoder.encode(config.resName.ifBlank { "YO POS" }, "UTF-8")}"
+    val menuQrContent = remember(config.orgId, config.outletId, config.ratingQrUrl, config.feedbackUrl) {
+        UpiQrGenerator.buildMenuUrl(config)
     }
     val menuQrBmp = remember(menuQrContent) {
         UpiQrGenerator.generateQrBitmap(menuQrContent, 200)

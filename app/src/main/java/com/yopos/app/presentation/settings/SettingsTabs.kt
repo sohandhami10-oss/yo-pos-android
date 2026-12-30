@@ -282,7 +282,7 @@ fun TaxFeesBillTab(
         SettingSwitch("Show QR on Printed Bill", cfg.showQrOnPrintedBill, { v -> onUpdate { it.copy(showQrOnPrintedBill = v) } })
         SettingSwitch("Show Payment UPI QR on Unpaid Bills", cfg.showPaymentQrOnBill, { v -> onUpdate { it.copy(showPaymentQrOnBill = v) } })
         SettingSwitch("Show 5-Star Rating QR on Paid Bills", cfg.showRatingQrOnPaidBill, { v -> onUpdate { it.copy(showRatingQrOnPaidBill = v) } })
-        SettingTextField("Rating / Google Review URL (Optional)", cfg.ratingQrUrl, { v -> onUpdate { it.copy(ratingQrUrl = v) } })
+        SettingTextField("Rating / Google Review URL (Optional)", cfg.ratingQrUrl, { v -> onUpdate { it.copy(ratingQrUrl = v) } }, placeholder = "Blank = dosapodipointinventory.free.nf/?mode=feedback")
     }
 }
 

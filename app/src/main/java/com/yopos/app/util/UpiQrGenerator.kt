@@ -65,12 +65,45 @@ object UpiQrGenerator {
         )
     }
 
-    fun buildRatingPayload(invoice: Invoice, config: OutletConfig): String {
-        val custom = config.ratingQrUrl.trim()
+    const val DEFAULT_WEB_BASE_URL = "https://dosapodipointinventory.free.nf"
+
+    fun buildFeedbackUrl(
+        invoiceId: String,
+        config: OutletConfig,
+        orgId: String = config.orgId,
+        outletId: String = config.outletId
+    ): String {
+        val custom = config.ratingQrUrl.trim().ifBlank { config.feedbackUrl.trim() }
         if (custom.isNotBlank()) return custom
-        val outlet = URLEncoder.encode(config.resName.ifBlank { "YO POS" }, "UTF-8")
-        val bill = URLEncoder.encode(invoice.invoiceNumber.ifBlank { invoice.id }, "UTF-8")
-        return "https://yopos.app/rate?outlet=$outlet&bill=$bill"
+        val expiryHours = config.feedbackExpiryHours.coerceAtLeast(1)
+        val expMs = System.currentTimeMillis() + (expiryHours * 3_600_000L)
+        val encOrg = URLEncoder.encode(orgId.ifBlank { "default_org" }, "UTF-8")
+        val encOutlet = URLEncoder.encode(outletId, "UTF-8")
+        val encInv = URLEncoder.encode(invoiceId.ifBlank { "GUEST" }, "UTF-8")
+        return "$DEFAULT_WEB_BASE_URL/?mode=feedback&org=$encOrg&outlet=$encOutlet&inv=$encInv&exp=$expMs"
+    }
+
+    fun buildMenuUrl(
+        config: OutletConfig,
+        orgId: String = config.orgId,
+        outletId: String = config.outletId
+    ): String {
+        val custom = config.ratingQrUrl.trim().ifBlank { config.feedbackUrl.trim() }
+        if (custom.isNotBlank()) return custom
+        val encOrg = URLEncoder.encode(orgId.ifBlank { "default_org" }, "UTF-8")
+        val encOutlet = URLEncoder.encode(outletId, "UTF-8")
+        return "$DEFAULT_WEB_BASE_URL/?mode=menu&org=$encOrg&outlet=$encOutlet"
+    }
+
+    fun buildRatingPayload(invoice: Invoice, config: OutletConfig): String {
+        val invRef = invoice.id.ifBlank { invoice.invoiceNumber }
+        val resolvedOutlet = invoice.outletId.ifBlank { config.outletId }
+        return buildFeedbackUrl(
+            invoiceId = invRef,
+            config = config,
+            orgId = config.orgId,
+            outletId = resolvedOutlet
+        )
     }
 
     fun resolveBillQr(invoice: Invoice, config: OutletConfig): BillQrInfo? {

@@ -48,7 +48,9 @@ class OutletRepositoryImpl @Inject constructor(
                 OutletConfig(resName = fallbackName.ifBlank { "YO POS" })
             }
             val merged = cfg.copy(
-                resName = cfg.resName.ifBlank { fallbackName.ifBlank { "YO POS" } }
+                resName = cfg.resName.ifBlank { fallbackName.ifBlank { "YO POS" } },
+                orgId = orgId.ifBlank { "default_org" },
+                outletId = outletId
             )
             trySend(merged)
             launch {
