@@ -404,7 +404,8 @@ fun MainScaffold(
                             onSetThemeMode = onSetThemeMode,
                             onOpenDigitalMenuBoard = { navigateTo(AppDestination.DIGITAL_MENU) },
                             onOpenSupport = { navigateTo(AppDestination.SUPPORT) },
-                            onSignOut = onSignOut
+                            onSignOut = onSignOut,
+                            onOpenCfd = { navigateTo(AppDestination.CFD) }
                         )
                     }
                     composable(AppDestination.SUPPORT.route) {

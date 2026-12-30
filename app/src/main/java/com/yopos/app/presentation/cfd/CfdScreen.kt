@@ -81,13 +81,14 @@ fun CfdScreen(
 ) {
     KeepScreenOn(enabled = true)
 
-    LaunchedEffect(orgId, outletId) {
-        viewModel.bind(orgId, outletId)
+    LaunchedEffect(orgId, outletId, config.cfdDefaultDensity, config.cfdPaidClearSec) {
+        viewModel.bind(orgId, outletId, config.cfdDefaultDensity, config.cfdPaidClearSec)
     }
 
     val liveState by viewModel.state.collectAsStateWithLifecycle()
     val nowMs by viewModel.nowMs.collectAsStateWithLifecycle()
     val previewOverride by viewModel.previewOverride.collectAsStateWithLifecycle()
+    val density by viewModel.density.collectAsStateWithLifecycle()
     var showModeSheet by remember { mutableStateOf(false) }
     var isCompactFullscreen by remember { mutableStateOf(false) }
 
@@ -260,6 +261,23 @@ fun CfdScreen(
                                 Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = YoCrimson)
                             }
                         }
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                Text("Display Density", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CfdDensity.entries.forEach { d ->
+                        val active = density == d
+                        FilterChip(
+                            selected = active,
+                            onClick = { viewModel.setDensity(d) },
+                            label = { Text(d.label, fontWeight = FontWeight.Bold) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = YoCrimson,
+                                selectedLabelColor = Color.White
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }

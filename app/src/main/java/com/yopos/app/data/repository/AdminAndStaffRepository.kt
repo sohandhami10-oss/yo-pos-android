@@ -27,10 +27,15 @@ interface AdminAndStaffRepository {
     suspend fun reviewLeaveRequest(orgId: String, outletId: String, id: String, status: String): Result<Unit>
     suspend fun submitLeaveRequest(orgId: String, outletId: String, staff: OperatorContext, fromDate: String, toDate: String, reason: String): Result<Unit>
 
-    // Settings & Menu Management
+    // Settings & Menu / Tables / Coupons Management
     suspend fun saveOutletConfig(orgId: String, outletId: String, updates: Map<String, Any?>): Result<Unit>
     suspend fun saveMenuItem(orgId: String, outletId: String, item: MenuItem): Result<Unit>
+    suspend fun deleteMenuItem(orgId: String, outletId: String, itemId: String): Result<Unit>
     suspend fun toggleMenuItemAvailability(orgId: String, outletId: String, itemId: String, available: Boolean): Result<Unit>
+    suspend fun saveTable(orgId: String, outletId: String, table: TableInfo): Result<Unit>
+    suspend fun deleteTable(orgId: String, outletId: String, tableId: String): Result<Unit>
+    suspend fun saveCoupon(orgId: String, outletId: String, coupon: Coupon): Result<Unit>
+    suspend fun deleteCoupon(orgId: String, outletId: String, couponId: String): Result<Unit>
 
     // Super Admin
     fun observeAllOrgOutlets(orgId: String): Flow<List<Outlet>>
@@ -267,6 +272,88 @@ class AdminAndStaffRepositoryImpl @Inject constructor(
         outletCol(orgId, outletId, FirebasePaths.COL_MENU_ITEMS)
             .document(itemId)
             .update(mapOf("isAvailable" to available, "outOfStock" to !available))
+            .await()
+        Unit
+    }
+
+    override suspend fun deleteMenuItem(
+        orgId: String,
+        outletId: String,
+        itemId: String
+    ): Result<Unit> = runCatching {
+        outletCol(orgId, outletId, FirebasePaths.COL_MENU_ITEMS)
+            .document(itemId)
+            .update("archived", true)
+            .await()
+        Unit
+    }
+
+    override suspend fun saveTable(
+        orgId: String,
+        outletId: String,
+        table: TableInfo
+    ): Result<Unit> = runCatching {
+        val col = outletCol(orgId, outletId, FirebasePaths.COL_TABLES)
+        val docRef = if (table.id.isNotBlank()) col.document(table.id) else col.document()
+        docRef.set(
+            mapOf(
+                "name" to table.name.trim(),
+                "section" to table.section.ifBlank { "Main" },
+                "capacity" to table.capacity.coerceAtLeast(1),
+                "status" to table.status.name
+            ),
+            SetOptions.merge()
+        ).await()
+        Unit
+    }
+
+    override suspend fun deleteTable(
+        orgId: String,
+        outletId: String,
+        tableId: String
+    ): Result<Unit> = runCatching {
+        outletCol(orgId, outletId, FirebasePaths.COL_TABLES)
+            .document(tableId)
+            .delete()
+            .await()
+        Unit
+    }
+
+    override suspend fun saveCoupon(
+        orgId: String,
+        outletId: String,
+        coupon: Coupon
+    ): Result<Unit> = runCatching {
+        val col = outletCol(orgId, outletId, FirebasePaths.COL_COUPONS)
+        val docRef = if (coupon.id.isNotBlank()) col.document(coupon.id) else col.document()
+        docRef.set(
+            mapOf(
+                "code" to coupon.code.trim().uppercase(),
+                "title" to coupon.title.trim(),
+                "type" to coupon.type,
+                "value" to coupon.value,
+                "maxDiscountPaise" to coupon.maxDiscountPaise,
+                "minOrder" to coupon.minOrder,
+                "active" to coupon.active,
+                "startDate" to coupon.startDate,
+                "endDate" to coupon.endDate,
+                "usageLimit" to coupon.usageLimit,
+                "firstOrderOnly" to coupon.firstOrderOnly,
+                "birthdayOnly" to coupon.birthdayOnly
+            ),
+            SetOptions.merge()
+        ).await()
+        Unit
+    }
+
+    override suspend fun deleteCoupon(
+        orgId: String,
+        outletId: String,
+        couponId: String
+    ): Result<Unit> = runCatching {
+        outletCol(orgId, outletId, FirebasePaths.COL_COUPONS)
+            .document(couponId)
+            .delete()
             .await()
         Unit
     }
