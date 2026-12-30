@@ -35,6 +35,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yopos.app.domain.model.AuthSessionState
 import com.yopos.app.domain.model.OutletConfig
 import com.yopos.app.domain.model.ThemeModeOption
@@ -55,8 +56,13 @@ import com.yopos.app.presentation.settings.SettingsScreen
 import com.yopos.app.presentation.staff.StaffAndShiftsScreen
 import com.yopos.app.presentation.superadmin.SuperAdminHostScreen
 import com.yopos.app.presentation.support.SupportScreen
+import com.yopos.app.presentation.common.components.SelfOrdersSheet
+import com.yopos.app.presentation.common.components.SelfOrdersViewModel
+import com.yopos.app.presentation.common.components.TableQrDialog
 import com.yopos.app.presentation.tables.TablesScreen
 import com.yopos.app.presentation.waitlist.WaitlistAndReservationsScreen
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,7 +95,23 @@ fun MainScaffold(
 
     var showMoreSheet by remember { mutableStateOf(false) }
     var showQuickPrinterSheet by remember { mutableStateOf(false) }
+    var showSelfOrdersSheet by remember { mutableStateOf(false) }
+    var showCounterQrDialog by remember { mutableStateOf(false) }
     val useNavRail = widthSizeClass != WindowWidthSizeClass.Compact
+
+    val context = LocalContext.current
+    val selfOrdersViewModel: SelfOrdersViewModel = hiltViewModel()
+    val pendingSelfOrders by selfOrdersViewModel.pendingOrders.collectAsStateWithLifecycle()
+    val selfOrderMsg by selfOrdersViewModel.message.collectAsStateWithLifecycle()
+
+    LaunchedEffect(session.user.orgId, session.activeOutlet?.outletId) {
+        selfOrdersViewModel.bind(session.user.orgId, session.activeOutlet?.outletId.orEmpty())
+    }
+    LaunchedEffect(selfOrderMsg) {
+        val m = selfOrderMsg ?: return@LaunchedEffect
+        Toast.makeText(context, m, Toast.LENGTH_SHORT).show()
+        selfOrdersViewModel.clearMessage()
+    }
 
     fun navigateTo(dest: AppDestination) {
         onUserInteraction()
@@ -188,6 +210,27 @@ fun MainScaffold(
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (isOnline) YoEmerald else YoWarning
+                            )
+                        }
+                    }
+
+                    IconButton(onClick = {
+                        onUserInteraction()
+                        showSelfOrdersSheet = true
+                    }) {
+                        BadgedBox(
+                            badge = {
+                                if (pendingSelfOrders.isNotEmpty()) {
+                                    Badge(containerColor = YoWarning, contentColor = Color.Black) {
+                                        Text(pendingSelfOrders.size.toString())
+                                    }
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.QrCodeScanner,
+                                contentDescription = "Guest QR Self-Orders",
+                                tint = if (pendingSelfOrders.isNotEmpty()) YoWarning else MaterialTheme.colorScheme.onSurface
                             )
                         }
                     }
@@ -335,7 +378,8 @@ fun MainScaffold(
                             onOpenTableInPos = { table ->
                                 sharedPosViewModel.selectTable(table)
                                 navigateTo(AppDestination.POS)
-                            }
+                            },
+                            config = config
                         )
                     }
                     composable(AppDestination.KDS.route) {
@@ -542,6 +586,30 @@ fun MainScaffold(
             config = config,
             onDismiss = { showQuickPrinterSheet = false },
             onOpenFullPrinterSettings = { navigateTo(AppDestination.SETTINGS) }
+        )
+    }
+
+    if (showSelfOrdersSheet) {
+        SelfOrdersSheet(
+            selfOrders = pendingSelfOrders,
+            currency = config.currency,
+            onApprove = { so -> selfOrdersViewModel.approve(so, session.operator) },
+            onReject = { so -> selfOrdersViewModel.reject(so) },
+            onOpenCounterQr = {
+                showSelfOrdersSheet = false
+                showCounterQrDialog = true
+            },
+            onDismiss = { showSelfOrdersSheet = false }
+        )
+    }
+
+    if (showCounterQrDialog) {
+        TableQrDialog(
+            config = config,
+            orgId = session.user.orgId,
+            outletId = session.activeOutlet?.outletId.orEmpty(),
+            tableName = null,
+            onDismiss = { showCounterQrDialog = false }
         )
     }
 }

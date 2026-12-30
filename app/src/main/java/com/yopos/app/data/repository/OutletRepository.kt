@@ -60,6 +60,30 @@ class OutletRepositoryImpl @Inject constructor(
                 if ((normalized["ratingQrUrl"] as? String).isNullOrBlank() && !(normalized["feedbackUrl"] as? String).isNullOrBlank()) {
                     normalized["ratingQrUrl"] = normalized["feedbackUrl"]
                 }
+                if (!normalized.containsKey("billCopies") && normalized.containsKey("billPrintCopies")) {
+                    normalized["billCopies"] = normalized["billPrintCopies"]
+                }
+                if (!normalized.containsKey("kotCopies") && normalized.containsKey("kotPrintCopies")) {
+                    normalized["kotCopies"] = normalized["kotPrintCopies"]
+                }
+                if (!normalized.containsKey("openDrawerOnCash") && normalized.containsKey("openDrawerOnCashPay")) {
+                    normalized["openDrawerOnCash"] = normalized["openDrawerOnCashPay"]
+                }
+                if (!normalized.containsKey("autoReconnectPrinter") && normalized.containsKey("printerAutoReconnect")) {
+                    normalized["autoReconnectPrinter"] = normalized["printerAutoReconnect"]
+                }
+                if (!normalized.containsKey("kdsVolumePercent") && normalized.containsKey("kdsSoundVolume")) {
+                    normalized["kdsVolumePercent"] = normalized["kdsSoundVolume"]
+                }
+                if (!normalized.containsKey("notifySelfOrder") && normalized.containsKey("notifySelfOrderSound")) {
+                    normalized["notifySelfOrder"] = normalized["notifySelfOrderSound"]
+                }
+                if (!normalized.containsKey("notifyNewKot") && normalized.containsKey("notifyNewKotSound")) {
+                    normalized["notifyNewKot"] = normalized["notifyNewKotSound"]
+                }
+                if (!normalized.containsKey("shiftReminderHours") && normalized.containsKey("shiftCloseReminderHours")) {
+                    normalized["shiftReminderHours"] = normalized["shiftCloseReminderHours"]
+                }
                 val json = gson.toJson(normalized)
                 runCatching { gson.fromJson(json, OutletConfig::class.java) }
                     .getOrElse { OutletConfig(resName = fallbackName.ifBlank { "YO POS" }) }

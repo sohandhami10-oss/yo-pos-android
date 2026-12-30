@@ -352,7 +352,7 @@ private fun SettingsTabContent(
                 }, onOpenCfd)
                 SettingsTab.MENU -> MenuManagementTab(state.menuItems, state.draftConfig.currency, viewModel::saveMenuItem, viewModel::deleteMenuItem, viewModel::toggleAvailability)
                 SettingsTab.DIGITAL_MENU -> DigitalMenuBoardTab(state.draftConfig, viewModel::updateDraft, onOpenDigitalMenuBoard)
-                SettingsTab.TABLES -> TablesFloorTab(state.tables, viewModel::saveTable, viewModel::deleteTable)
+                SettingsTab.TABLES -> TablesFloorTab(state.tables, viewModel::saveTable, viewModel::deleteTable, state.draftConfig)
                 SettingsTab.INVENTORY -> InventoryStockTab(state.draftConfig, viewModel::updateDraft)
                 SettingsTab.LOYALTY -> LoyaltyProgramTab(state.draftConfig, viewModel::updateDraft)
                 SettingsTab.COUPONS -> CouponsOffersTab(state.coupons, state.draftConfig.currency, viewModel::saveCoupon, viewModel::deleteCoupon)

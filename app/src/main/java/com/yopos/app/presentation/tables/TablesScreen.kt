@@ -21,8 +21,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.yopos.app.domain.model.OutletConfig
 import com.yopos.app.domain.model.TableInfo
 import com.yopos.app.domain.model.TableStatus
+import com.yopos.app.presentation.common.components.TableQrDialog
 import com.yopos.app.presentation.common.theme.YoCrimson
 import com.yopos.app.presentation.common.theme.YoEmerald
 import com.yopos.app.presentation.common.theme.YoPurple
@@ -33,6 +35,7 @@ fun TablesScreen(
     orgId: String,
     outletId: String,
     onOpenTableInPos: (TableInfo) -> Unit,
+    config: OutletConfig = OutletConfig(),
     viewModel: TablesViewModel = hiltViewModel()
 ) {
     LaunchedEffect(orgId, outletId) {
@@ -50,6 +53,7 @@ fun TablesScreen(
 
     var showAddDialog by remember { mutableStateOf(false) }
     var showTransferDialog by remember { mutableStateOf(false) }
+    var qrTarget by remember { mutableStateOf<Pair<Boolean, String?>>(false to null) }
 
     val filteredTables = remember(state.tables, state.selectedFloor) {
         if (state.selectedFloor == "All Floors") state.tables
@@ -81,7 +85,7 @@ fun TablesScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text("Tables & Floor", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
                     Text(
                         "${state.tables.count { it.status == TableStatus.OCCUPIED }} Occupied • ${state.tables.count { it.status == TableStatus.FREE }} Free",
@@ -89,10 +93,15 @@ fun TablesScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                OutlinedButton(onClick = { showTransferDialog = true }) {
-                    Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Transfer / Merge")
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { qrTarget = true to null }) {
+                        Icon(Icons.Rounded.QrCode2, contentDescription = "Counter Self-Order QR", tint = YoEmerald)
+                    }
+                    OutlinedButton(onClick = { showTransferDialog = true }) {
+                        Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Move")
+                    }
                 }
             }
 
@@ -117,7 +126,7 @@ fun TablesScreen(
                 }
             } else {
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 112.dp),
+                    columns = GridCells.Adaptive(minSize = 124.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(bottom = 84.dp)
@@ -145,10 +154,21 @@ fun TablesScreen(
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, color = accent)
-                                    Text("${tbl.capacity}p", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    IconButton(
+                                        onClick = { qrTarget = true to tbl.name },
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.QrCode2,
+                                            contentDescription = "Table ${tbl.name} QR",
+                                            tint = YoEmerald,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                                 Text(
                                     text = tbl.name,
@@ -156,7 +176,7 @@ fun TablesScreen(
                                     fontWeight = FontWeight.ExtraBold
                                 )
                                 Text(
-                                    text = if (elapsedMins != null && tbl.status != TableStatus.FREE) "${elapsedMins}m • ${tbl.section}" else tbl.section,
+                                    text = if (elapsedMins != null && tbl.status != TableStatus.FREE) "${elapsedMins}m • ${tbl.capacity}p • ${tbl.section}" else "${tbl.capacity}p • ${tbl.section}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -166,6 +186,16 @@ fun TablesScreen(
                 }
             }
         }
+    }
+
+    if (qrTarget.first) {
+        TableQrDialog(
+            config = config,
+            orgId = orgId,
+            outletId = outletId,
+            tableName = qrTarget.second,
+            onDismiss = { qrTarget = false to null }
+        )
     }
 
     if (showAddDialog) {

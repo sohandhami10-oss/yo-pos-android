@@ -25,19 +25,31 @@ import java.util.Locale
 fun TablesFloorTab(
     tables: List<TableInfo>,
     onSaveTable: (TableInfo) -> Unit,
-    onDeleteTable: (String) -> Unit
+    onDeleteTable: (String) -> Unit,
+    config: OutletConfig = OutletConfig()
 ) {
     var editing by remember { mutableStateOf<TableInfo?>(null) }
+    var qrTableTarget by remember { mutableStateOf<Pair<Boolean, String?>>(false to null) }
 
     SettingSectionCard("Tables & Floor (${tables.size})", Icons.Rounded.TableRestaurant, accent = YoBlue) {
-        Button(
-            onClick = { editing = TableInfo(name = "T-${tables.size + 1}", section = "Main", capacity = 4) },
-            colors = ButtonDefaults.buttonColors(containerColor = YoCrimson),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Add Table")
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { editing = TableInfo(name = "T-${tables.size + 1}", section = "Main", capacity = 4) },
+                colors = ButtonDefaults.buttonColors(containerColor = YoCrimson),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Add Table")
+            }
+            OutlinedButton(
+                onClick = { qrTableTarget = true to null },
+                border = BorderStroke(1.dp, YoEmerald.copy(alpha = 0.6f))
+            ) {
+                Icon(Icons.Rounded.QrCode2, contentDescription = null, tint = YoEmerald, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Menu QR", color = YoEmerald)
+            }
         }
 
         if (tables.isEmpty()) {
@@ -55,6 +67,9 @@ fun TablesFloorTab(
                             Text(t.name, fontWeight = FontWeight.Bold)
                             Text("${t.section} • ${t.capacity} seats • ${t.status.name}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                        IconButton(onClick = { qrTableTarget = true to t.name }) {
+                            Icon(Icons.Rounded.QrCode2, contentDescription = "Table Self-Order QR", tint = YoEmerald, modifier = Modifier.size(20.dp))
+                        }
                         IconButton(onClick = { onDeleteTable(t.id) }) {
                             Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = YoError, modifier = Modifier.size(18.dp))
                         }
@@ -62,6 +77,16 @@ fun TablesFloorTab(
                 }
             }
         }
+    }
+
+    if (qrTableTarget.first) {
+        com.yopos.app.presentation.common.components.TableQrDialog(
+            config = config,
+            orgId = config.orgId,
+            outletId = config.outletId,
+            tableName = qrTableTarget.second,
+            onDismiss = { qrTableTarget = false to null }
+        )
     }
 
     editing?.let { tbl ->
@@ -123,6 +148,8 @@ fun LoyaltyProgramTab(
         }
         SettingSlider("Birthday Bonus Points", cfg.birthdayBonusPoints, 0f..500f, unit = " pts") { v -> onUpdate { it.copy(birthdayBonusPoints = v) } }
         SettingSwitch("Allow First Order Bonus", cfg.firstOrderBonusEnabled, { v -> onUpdate { it.copy(firstOrderBonusEnabled = v) } })
+        SettingSwitch("Auto-Apply Best Promo", cfg.autoApplyPromo, { v -> onUpdate { it.copy(autoApplyPromo = v) } })
+        SettingSwitch("Allow First-Order Promos", cfg.allowFirstOrderPromos, { v -> onUpdate { it.copy(allowFirstOrderPromos = v) } })
     }
 }
 
@@ -217,8 +244,16 @@ fun WaitlistConfigTab(
 ) {
     SettingSectionCard("Waitlist & Token Config", Icons.Rounded.ConfirmationNumber, accent = YoWarning) {
         SettingSwitch("Enable Digital Waitlist", cfg.waitlistEnabled, { v -> onUpdate { it.copy(waitlistEnabled = v) } })
+        SettingSwitch("Require Guest Phone Number", cfg.waitlistRequirePhone, { v -> onUpdate { it.copy(waitlistRequirePhone = v) } })
         SettingTextField("Token Prefix", cfg.tokenPrefix, { v -> onUpdate { it.copy(tokenPrefix = v.uppercase().take(4)) } }, placeholder = "T / TW / W")
+        SettingSlider("Max Party Size", cfg.waitlistMaxPartySize, 2f..30f, unit = " pax") { v -> onUpdate { it.copy(waitlistMaxPartySize = v) } }
         SettingSlider("Auto-Expire Entries After", cfg.waitlistAutoExpireMins, 15f..240f, unit = " min") { v -> onUpdate { it.copy(waitlistAutoExpireMins = v) } }
+        SettingTextField(
+            "WhatsApp Notify Template",
+            cfg.waitlistNotifyTemplate,
+            { v -> onUpdate { it.copy(waitlistNotifyTemplate = v) } },
+            singleLine = false
+        )
     }
 }
 
@@ -235,6 +270,7 @@ fun VoiceNotificationsTab(
         SettingSwitch("New KOT Notification", cfg.notifyNewKot, { v -> onUpdate { it.copy(notifyNewKot = v) } })
         SettingSwitch("Self-Order Notification", cfg.notifySelfOrder, { v -> onUpdate { it.copy(notifySelfOrder = v) } })
         SettingSwitch("Low Stock Toast Alerts", cfg.notifyLowStockToast, { v -> onUpdate { it.copy(notifyLowStockToast = v) } })
+        SettingTextField("WhatsApp Country Code", cfg.waCountryCode, { v -> onUpdate { it.copy(waCountryCode = v.filter { c -> c.isDigit() }.take(4)) } }, placeholder = "91 / 977", keyboardType = KeyboardType.Number)
         SettingSlider("Shift Reminder Interval", cfg.shiftReminderHours, 4f..16f, unit = " hr") { v -> onUpdate { it.copy(shiftReminderHours = v) } }
     }
 }

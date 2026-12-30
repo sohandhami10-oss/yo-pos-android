@@ -86,13 +86,17 @@ object UpiQrGenerator {
     fun buildMenuUrl(
         config: OutletConfig,
         orgId: String = config.orgId,
-        outletId: String = config.outletId
+        outletId: String = config.outletId,
+        tableName: String? = null
     ): String {
-        val custom = config.ratingQrUrl.trim().ifBlank { config.feedbackUrl.trim() }
-        if (custom.isNotBlank()) return custom
         val encOrg = URLEncoder.encode(orgId.ifBlank { "default_org" }, "UTF-8")
         val encOutlet = URLEncoder.encode(outletId, "UTF-8")
-        return "$DEFAULT_WEB_BASE_URL/?mode=menu&org=$encOrg&outlet=$encOutlet"
+        val base = "$DEFAULT_WEB_BASE_URL/?mode=menu&org=$encOrg&outlet=$encOutlet"
+        return if (!tableName.isNullOrBlank()) {
+            "$base&table=${URLEncoder.encode(tableName.trim(), "UTF-8")}"
+        } else {
+            base
+        }
     }
 
     fun buildRatingPayload(invoice: Invoice, config: OutletConfig): String {

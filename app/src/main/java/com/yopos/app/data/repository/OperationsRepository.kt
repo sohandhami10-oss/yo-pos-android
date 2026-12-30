@@ -4,6 +4,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
 import com.yopos.app.data.local.dao.OperationsDao
 import com.yopos.app.data.local.entities.KotTicketEntity
 import com.yopos.app.data.local.entities.ReservationEntity
@@ -43,6 +44,16 @@ data class CfdDisplayState(
     val updatedAtMs: Long = 0L
 )
 
+data class SelfOrderEntry(
+    val id: String = "",
+    val table: String = "",
+    val guestName: String = "",
+    val guestPhone: String = "",
+    val items: List<CartItem> = emptyList(),
+    val status: String = "PENDING_POS",
+    val createdAtMs: Long = 0L
+)
+
 interface OperationsRepository {
     fun startSync(orgId: String, outletId: String)
     fun stopSync()
@@ -52,6 +63,10 @@ interface OperationsRepository {
     fun observeReservations(outletId: String): Flow<List<Reservation>>
     fun observeCfdState(orgId: String, outletId: String): Flow<CfdDisplayState>
     suspend fun publishCfdState(orgId: String, outletId: String, state: CfdDisplayState): Result<Unit>
+
+    fun observePendingSelfOrders(orgId: String, outletId: String): Flow<List<SelfOrderEntry>>
+    suspend fun approveSelfOrder(orgId: String, outletId: String, selfOrder: SelfOrderEntry, operator: OperatorContext): Result<Unit>
+    suspend fun rejectSelfOrder(orgId: String, outletId: String, selfOrderId: String): Result<Unit>
 
     suspend fun updateKotStatus(orgId: String, outletId: String, kotId: String, nextStatus: KotStatus): Result<Unit>
     suspend fun addWaitlistEntry(orgId: String, outletId: String, guestName: String, phone: String, partySize: Int): Result<WaitlistEntry>
@@ -479,4 +494,130 @@ class OperationsRepositoryImpl @Inject constructor(
                 .await()
             Unit
         }
+
+    override fun observePendingSelfOrders(orgId: String, outletId: String): Flow<List<SelfOrderEntry>> = callbackFlow {
+        val reg = firestore.collection(FirebasePaths.outletCollection(orgId, outletId, FirebasePaths.COL_SELF_ORDERS))
+            .whereEqualTo("status", "PENDING_POS")
+            .addSnapshotListener { snap, _ ->
+                snap ?: return@addSnapshotListener
+                val list = snap.documents.map { d ->
+                    @Suppress("UNCHECKED_CAST")
+                    val rawItems = d.get("items") as? List<Map<String, Any?>> ?: emptyList()
+                    val items = rawItems.map { m ->
+                        CartItem(
+                            itemId = m["id"] as? String ?: m["itemId"] as? String ?: "",
+                            name = m["name"] as? String ?: "",
+                            category = m["category"] as? String ?: "",
+                            pricePaise = (m["pricePaise"] as? Number)?.toLong() ?: 0L,
+                            qty = (m["qty"] as? Number)?.toInt() ?: 1,
+                            notes = m["instructions"] as? String ?: m["notes"] as? String ?: ""
+                        )
+                    }
+                    SelfOrderEntry(
+                        id = d.id,
+                        table = d.getString("table") ?: "COUNTER",
+                        guestName = d.getString("guestName") ?: "Guest",
+                        guestPhone = d.getString("guestPhone") ?: "",
+                        items = items,
+                        status = d.getString("status") ?: "PENDING_POS",
+                        createdAtMs = d.getTimestamp("createdAt")?.toDate()?.time
+                            ?: d.getLong("createdAtMs")
+                            ?: System.currentTimeMillis()
+                    )
+                }.sortedByDescending { it.createdAtMs }
+                trySend(list)
+            }
+        awaitClose { reg.remove() }
+    }
+
+    override suspend fun approveSelfOrder(
+        orgId: String,
+        outletId: String,
+        selfOrder: SelfOrderEntry,
+        operator: OperatorContext
+    ): Result<Unit> = runCatching {
+        fun col(name: String) = firestore.collection(FirebasePaths.outletCollection(orgId, outletId, name))
+        val tableKey = selfOrder.table.ifBlank { "COUNTER" }
+        val ordRef = col(FirebasePaths.COL_ORDERS).document(tableKey)
+        val ordSnap = ordRef.get().await()
+
+        val existingOrderId = ordSnap.getString("orderId") ?: "ORD-${System.currentTimeMillis()}"
+        @Suppress("UNCHECKED_CAST")
+        val existingItems = (ordSnap.get("items") as? List<Map<String, Any?>>).orEmpty()
+
+        val firedItems = selfOrder.items.map { item ->
+            mapOf(
+                "id" to item.itemId,
+                "name" to item.name,
+                "category" to item.category,
+                "pricePaise" to item.pricePaise,
+                "qty" to item.qty,
+                "instructions" to item.notes,
+                "isNew" to false,
+                "kotStatus" to "SENT"
+            )
+        }
+        val allItems = existingItems + firedItems
+        val kotId = "KOT-${System.currentTimeMillis().toString().takeLast(5)}"
+
+        val batch = firestore.batch()
+        val orderMap = mutableMapOf<String, Any?>(
+            "outletId" to outletId,
+            "orderId" to existingOrderId,
+            "table" to tableKey,
+            "status" to "SENT_TO_KITCHEN",
+            "channel" to if (tableKey == "COUNTER") "TAKEAWAY" else "DINE_IN",
+            "items" to allItems,
+            "updatedAt" to FieldValue.serverTimestamp(),
+            "updatedBy" to operator.email
+        )
+        if (selfOrder.guestName.isNotBlank() || selfOrder.guestPhone.isNotBlank()) {
+            orderMap["customer"] = mapOf(
+                "id" to null,
+                "name" to selfOrder.guestName.ifBlank { "Guest" },
+                "phone" to selfOrder.guestPhone
+            )
+            orderMap["guestName"] = selfOrder.guestName
+            orderMap["guestPhone"] = selfOrder.guestPhone
+        }
+        batch.set(ordRef, orderMap, SetOptions.merge())
+        batch.set(
+            col(FirebasePaths.COL_KOT_TICKETS).document(kotId),
+            mapOf(
+                "kotId" to kotId,
+                "outletId" to outletId,
+                "orderId" to existingOrderId,
+                "table" to tableKey,
+                "channel" to if (tableKey == "COUNTER") "TAKEAWAY" else "DINE_IN",
+                "items" to firedItems,
+                "status" to "NEW",
+                "orderState" to "SENT_TO_KITCHEN",
+                "user" to operator.email,
+                "servedBy" to operator.displayName,
+                "timestamp" to FieldValue.serverTimestamp()
+            )
+        )
+        batch.update(
+            col(FirebasePaths.COL_SELF_ORDERS).document(selfOrder.id),
+            mapOf(
+                "status" to "APPROVED",
+                "approvedBy" to operator.displayName,
+                "approvedAt" to FieldValue.serverTimestamp()
+            )
+        )
+        batch.commit().await()
+        Unit
+    }
+
+    override suspend fun rejectSelfOrder(
+        orgId: String,
+        outletId: String,
+        selfOrderId: String
+    ): Result<Unit> = runCatching {
+        firestore.collection(FirebasePaths.outletCollection(orgId, outletId, FirebasePaths.COL_SELF_ORDERS))
+            .document(selfOrderId)
+            .update("status", "REJECTED", "updatedAt", FieldValue.serverTimestamp())
+            .await()
+        Unit
+    }
 }

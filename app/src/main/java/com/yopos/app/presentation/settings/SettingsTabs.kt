@@ -280,6 +280,7 @@ fun TaxFeesBillTab(
         SettingSlider("KOT Print Copies", cfg.kotCopies, 1f..5f, steps = 3) { v -> onUpdate { it.copy(kotCopies = v) } }
         SettingSwitch("Show QR on Invoice Preview", cfg.showQrOnInvoicePreview, { v -> onUpdate { it.copy(showQrOnInvoicePreview = v) } })
         SettingSwitch("Show QR on Printed Bill", cfg.showQrOnPrintedBill, { v -> onUpdate { it.copy(showQrOnPrintedBill = v) } })
+        SettingSwitch("Show Tax Breakdown on Bill", cfg.showTaxBreakdownOnBill, { v -> onUpdate { it.copy(showTaxBreakdownOnBill = v) } })
         SettingSwitch("Show Payment UPI QR on Unpaid Bills", cfg.showPaymentQrOnBill, { v -> onUpdate { it.copy(showPaymentQrOnBill = v) } })
         SettingSwitch("Show 5-Star Rating QR on Paid Bills", cfg.showRatingQrOnPaidBill, { v -> onUpdate { it.copy(showRatingQrOnPaidBill = v) } })
         SettingTextField("Rating / Google Review URL (Optional)", cfg.ratingQrUrl, { v -> onUpdate { it.copy(ratingQrUrl = v) } }, placeholder = "Blank = dosapodipointinventory.free.nf/?mode=feedback")
@@ -697,13 +698,39 @@ fun MenuManagementTab(
     }
 }
 
-// 10. Digital Menu Board
+// 10. Digital Menu Board & Self-Order QR
 @Composable
 fun DigitalMenuBoardTab(
     cfg: OutletConfig,
     onUpdate: ((OutletConfig) -> OutletConfig) -> Unit,
     onOpenDigitalMenuBoard: () -> Unit
 ) {
+    var showCounterQr by remember { mutableStateOf(false) }
+    val selfOrderEnabled = cfg.featureFlags["selfOrdering"] ?: true
+
+    SettingSectionCard("Guest Self-Ordering (QR)", Icons.Rounded.QrCode2, accent = YoCrimson) {
+        SettingSwitch(
+            "Enable Guest Self-Ordering (QR)",
+            selfOrderEnabled,
+            { v -> onUpdate { it.copy(featureFlags = it.featureFlags + ("selfOrdering" to v)) } }
+        )
+        SettingDropdown(
+            "Guest Info Fields on Self-Order",
+            cfg.selfOrderGuestFields,
+            listOf("OPTIONAL", "REQUIRED", "HIDDEN"),
+            { v -> onUpdate { it.copy(selfOrderGuestFields = v) } }
+        )
+        Button(
+            onClick = { showCounterQr = true },
+            colors = ButtonDefaults.buttonColors(containerColor = YoCrimson),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Download / Share Self-Order QR", fontWeight = FontWeight.ExtraBold)
+        }
+    }
+
     SettingSectionCard("Digital Menu Board", Icons.Rounded.MenuBook, accent = YoEmerald) {
         SettingSwitch("Enable Digital Menu Board", cfg.digitalMenuEnabled, { v -> onUpdate { it.copy(digitalMenuEnabled = v) } })
         SettingDropdown("Board Layout", cfg.digitalMenuLayout, listOf("GRID", "LIST", "CARDS"), { v -> onUpdate { it.copy(digitalMenuLayout = v) } })
@@ -717,5 +744,15 @@ fun DigitalMenuBoardTab(
             Spacer(Modifier.width(6.dp))
             Text("Launch Digital Menu Board", fontWeight = FontWeight.ExtraBold)
         }
+    }
+
+    if (showCounterQr) {
+        com.yopos.app.presentation.common.components.TableQrDialog(
+            config = cfg,
+            orgId = cfg.orgId,
+            outletId = cfg.outletId,
+            tableName = null,
+            onDismiss = { showCounterQr = false }
+        )
     }
 }
