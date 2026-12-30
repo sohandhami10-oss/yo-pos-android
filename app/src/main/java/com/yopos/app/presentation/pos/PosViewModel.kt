@@ -618,7 +618,7 @@ class PosViewModel @Inject constructor(
                     items = next.items,
                     subtotalPaise = totals.subtotalPaise,
                     discountPaise = totals.discountPaise,
-                    taxPaise = totals.taxPaise,
+                    taxPaise = totals.totalTaxPaise,
                     grandTotalPaise = totals.grandTotalPaise,
                     customerName = next.customerName.orEmpty()
                 )

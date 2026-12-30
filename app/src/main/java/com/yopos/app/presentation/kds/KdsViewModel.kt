@@ -26,6 +26,7 @@ enum class KdsFilter(val label: String) {
 
 data class KdsUiState(
     val tickets: List<KotTicket> = emptyList(),
+    val recentlyCompleted: List<KotTicket> = emptyList(),
     val filter: KdsFilter = KdsFilter.ALL,
     val voiceEnabled: Boolean = true,
     val tokenTvMode: Boolean = false,
