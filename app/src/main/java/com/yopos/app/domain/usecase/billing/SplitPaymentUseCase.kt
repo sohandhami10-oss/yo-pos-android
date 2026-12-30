@@ -3,7 +3,7 @@ package com.yopos.app.domain.usecase.billing
 import com.yopos.app.data.model.BillSplitState
 import com.yopos.app.data.model.OverpaymentAction
 import com.yopos.app.data.model.PaymentSplit
-import com.yopos.app.data.model.PaymentSplitMethod
+import com.yopos.app.data.model.SplitPaymentMethod
 import com.yopos.app.data.model.PaymentSplitType
 import com.yopos.app.data.model.SplitBillLedger
 import com.yopos.app.data.model.SplitItemAllocation
