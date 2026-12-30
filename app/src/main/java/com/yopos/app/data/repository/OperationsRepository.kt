@@ -125,13 +125,17 @@ class OperationsRepositoryImpl @Inject constructor(
                         id = d.id,
                         outletId = outletId,
                         tokenNumber = (d.getLong("tokenNumber") ?: 0L).toInt(),
-                        tokenLabel = d.getString("tokenLabel") ?: "W-${d.getLong("tokenNumber") ?: 0}",
+                        tokenLabel = d.getString("token")
+                            ?: d.getString("tokenLabel")
+                            ?: "W-${(d.getLong("tokenNumber") ?: 0L).toString().padStart(2, '0')}",
                         guestName = d.getString("name") ?: d.getString("guestName") ?: "Guest",
                         phone = d.getString("phone") ?: "",
                         partySize = (d.getLong("partySize") ?: d.getLong("pax") ?: 2L).toInt(),
                         status = d.getString("status") ?: "WAITING",
                         tableAssigned = d.getString("tableAssigned"),
-                        createdAtMs = d.getTimestamp("createdAt")?.toDate()?.time ?: System.currentTimeMillis()
+                        createdAtMs = d.getLong("createdAtMs")
+                            ?: d.getTimestamp("createdAt")?.toDate()?.time
+                            ?: System.currentTimeMillis()
                     )
                 }
                 scope.launch {
@@ -268,7 +272,11 @@ class OperationsRepositoryImpl @Inject constructor(
                     upiMerchantName = snap.getString("upiMerchantName") ?: "",
                     earnedPoints = (snap.getLong("earnedPoints") ?: 0L).toInt(),
                     customerName = snap.getString("customerName") ?: "",
-                    updatedAtMs = snap.getLong("updatedAtMs") ?: System.currentTimeMillis()
+                    updatedAtMs = (snap.get("ts") as? Number)?.toLong()
+                        ?: snap.getLong("updatedAtMs")
+                        ?: (snap.get("updatedAt") as? Number)?.toLong()
+                        ?: snap.getTimestamp("updatedAt")?.toDate()?.time
+                        ?: System.currentTimeMillis()
                 )
             )
         }
@@ -281,11 +289,15 @@ class OperationsRepositoryImpl @Inject constructor(
         state: CfdDisplayState
     ): Result<Unit> = runCatching {
         if (outletId.isBlank()) return@runCatching
+        val nowMs = System.currentTimeMillis()
         val payload = mapOf(
+            "outletId" to outletId,
             "mode" to state.mode,
             "table" to state.table,
             "channel" to state.channel,
             "orderRef" to state.orderRef,
+            "invoiceId" to state.orderRef,
+            "invoiceNumber" to state.orderRef,
             "items" to state.items.map {
                 mapOf(
                     "name" to it.name,
@@ -303,8 +315,9 @@ class OperationsRepositoryImpl @Inject constructor(
             "upiMerchantName" to state.upiMerchantName,
             "earnedPoints" to state.earnedPoints,
             "customerName" to state.customerName,
-            "updatedAtMs" to System.currentTimeMillis(),
-            "updatedAt" to FieldValue.serverTimestamp()
+            "ts" to nowMs,
+            "updatedAtMs" to nowMs,
+            "updatedAt" to nowMs
         )
         firestore.collection(
             FirebasePaths.outletCollection(orgId, outletId, FirebasePaths.COL_SETTINGS)
@@ -353,19 +366,24 @@ class OperationsRepositoryImpl @Inject constructor(
             cur.toInt()
         }.await()
 
-        val label = "W-$seq"
+        val label = "W-${seq.toString().padStart(2, '0')}"
+        val nowMs = System.currentTimeMillis()
         val docRef = firestore.collection(
             FirebasePaths.outletCollection(orgId, outletId, FirebasePaths.COL_WAITLIST)
         ).document()
 
         docRef.set(
             mapOf(
+                "outletId" to outletId,
                 "tokenNumber" to seq,
+                "token" to label,
                 "tokenLabel" to label,
                 "name" to guestName.trim(),
                 "phone" to phone.trim(),
                 "partySize" to partySize.coerceAtLeast(1),
+                "estWaitMins" to 15,
                 "status" to "WAITING",
+                "createdAtMs" to nowMs,
                 "createdAt" to FieldValue.serverTimestamp()
             )
         ).await()
@@ -379,7 +397,7 @@ class OperationsRepositoryImpl @Inject constructor(
             phone = phone.trim(),
             partySize = partySize.coerceAtLeast(1),
             status = "WAITING",
-            createdAtMs = System.currentTimeMillis()
+            createdAtMs = nowMs
         )
     }
 

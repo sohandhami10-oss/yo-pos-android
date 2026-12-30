@@ -41,7 +41,26 @@ class OutletRepositoryImpl @Inject constructor(
             }
             val data = snap?.data
             val cfg = if (data != null) {
-                val json = gson.toJson(data)
+                val normalized = data.toMutableMap()
+                if (!normalized.containsKey("showQrOnInvoicePreview") && normalized.containsKey("showQrInPreview")) {
+                    normalized["showQrOnInvoicePreview"] = normalized["showQrInPreview"]
+                }
+                if (!normalized.containsKey("showQrOnPrintedBill") && normalized.containsKey("showQrOnInvoice")) {
+                    normalized["showQrOnPrintedBill"] = normalized["showQrOnInvoice"]
+                }
+                if (!normalized.containsKey("showUpiOnBill") && normalized.containsKey("showUpiIdOnBill")) {
+                    normalized["showUpiOnBill"] = normalized["showUpiIdOnBill"]
+                }
+                if (!normalized.containsKey("invoiceTemplate") && normalized.containsKey("invoiceFormatTemplate")) {
+                    normalized["invoiceTemplate"] = normalized["invoiceFormatTemplate"]
+                }
+                if (!normalized.containsKey("showRatingQrOnPaidBill") && normalized.containsKey("feedbackQrEnabled")) {
+                    normalized["showRatingQrOnPaidBill"] = normalized["feedbackQrEnabled"]
+                }
+                if ((normalized["ratingQrUrl"] as? String).isNullOrBlank() && !(normalized["feedbackUrl"] as? String).isNullOrBlank()) {
+                    normalized["ratingQrUrl"] = normalized["feedbackUrl"]
+                }
+                val json = gson.toJson(normalized)
                 runCatching { gson.fromJson(json, OutletConfig::class.java) }
                     .getOrElse { OutletConfig(resName = fallbackName.ifBlank { "YO POS" }) }
             } else {

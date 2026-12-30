@@ -138,7 +138,7 @@ class PosRepositoryImpl @Inject constructor(
                     id = d.id,
                     outletId = outletId,
                     name = d.getString("name") ?: d.id,
-                    section = d.getString("floor") ?: d.getString("zone") ?: "Main Hall",
+                    section = d.getString("floor") ?: d.getString("zone") ?: d.getString("section") ?: "Main Hall",
                     capacity = (d.getLong("capacity") ?: 4L).toInt(),
                     status = d.getString("status") ?: "FREE",
                     billPrinted = d.getBoolean("billPrinted") ?: false,
@@ -235,7 +235,8 @@ class PosRepositoryImpl @Inject constructor(
                     title = d.getString("description") ?: d.getString("title") ?: "",
                     type = d.getString("type") ?: "PERCENT",
                     value = d.getDouble("value") ?: 0.0,
-                    maxDiscountPaise = BusinessRules.toPaise(d.getDouble("maxDiscount") ?: 0.0),
+                    maxDiscountPaise = d.getLong("maxDiscountPaise")
+                        ?: BusinessRules.toPaise(d.getDouble("maxDiscount") ?: 0.0),
                     minOrder = d.getDouble("minOrder") ?: 0.0,
                     active = d.getBoolean("active") ?: true,
                     startDate = d.getString("startDate") ?: "",
@@ -309,7 +310,9 @@ class PosRepositoryImpl @Inject constructor(
                         customerId = d.getString("customerId"),
                         customerName = d.getString("customerName"),
                         customerPhone = d.getString("customerPhone"),
-                        createdBy = d.getString("createdBy") ?: "",
+                        createdBy = d.getString("createdBy")?.takeIf { it.isNotBlank() }
+                            ?: d.getString("servedBy")
+                            ?: "",
                         timestampMs = d.getTimestamp("timestamp")?.toDate()?.time ?: System.currentTimeMillis()
                     )
                 }

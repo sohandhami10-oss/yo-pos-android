@@ -74,7 +74,7 @@ class AdminAndStaffRepositoryImpl @Inject constructor(
                         closedBy = d.getString("closedBy"),
                         closedAtMs = d.getTimestamp("closedAt")?.toDate()?.time,
                         openingCashPaise = d.getLong("openingCashPaise") ?: 0L,
-                        closingCashPaise = d.getLong("closingCashPaise"),
+                        closingCashPaise = d.getLong("closingCashPaise") ?: d.getLong("actualCashPaise"),
                         status = d.getString("status") ?: "OPEN"
                     )
                 }
@@ -93,8 +93,8 @@ class AdminAndStaffRepositoryImpl @Inject constructor(
                     LeaveRequest(
                         id = d.id,
                         outletId = outletId,
-                        staffUid = d.getString("staffUid") ?: "",
-                        staffName = d.getString("staffName") ?: "Staff",
+                        staffUid = d.getString("uid") ?: d.getString("staffUid") ?: "",
+                        staffName = d.getString("name") ?: d.getString("staffName") ?: "Staff",
                         fromDate = d.getString("fromDate") ?: "",
                         toDate = d.getString("toDate") ?: "",
                         reason = d.getString("reason") ?: "",
@@ -158,6 +158,7 @@ class AdminAndStaffRepositoryImpl @Inject constructor(
                     "closedBy" to closedBy,
                     "closedAt" to FieldValue.serverTimestamp(),
                     "closingCashPaise" to closingCashPaise,
+                    "actualCashPaise" to closingCashPaise,
                     "status" to "CLOSED"
                 )
             )
@@ -173,13 +174,19 @@ class AdminAndStaffRepositoryImpl @Inject constructor(
     ): Result<Unit> = runCatching {
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         val docId = "${today}_${staff.uid}"
+        val nowMs = System.currentTimeMillis()
         outletCol(orgId, outletId, FirebasePaths.COL_ATTENDANCE)
             .document(docId)
             .set(
                 mapOf(
+                    "uid" to staff.uid,
+                    "name" to staff.name.ifBlank { staff.email },
+                    "role" to staff.role.key,
                     "staffUid" to staff.uid,
-                    "staffName" to staff.name,
+                    "staffName" to staff.name.ifBlank { staff.email },
                     "date" to today,
+                    "clockInMs" to nowMs,
+                    "clockOutMs" to 0L,
                     "status" to status,
                     "updatedAt" to FieldValue.serverTimestamp()
                 ),
@@ -213,8 +220,11 @@ class AdminAndStaffRepositoryImpl @Inject constructor(
         outletCol(orgId, outletId, FirebasePaths.COL_LEAVE_REQUESTS)
             .add(
                 mapOf(
+                    "uid" to staff.uid,
+                    "name" to staff.displayName,
                     "staffUid" to staff.uid,
                     "staffName" to staff.displayName,
+                    "leaveType" to "CASUAL",
                     "fromDate" to fromDate,
                     "toDate" to toDate,
                     "reason" to reason,
@@ -251,7 +261,10 @@ class AdminAndStaffRepositoryImpl @Inject constructor(
                 "category" to item.category.ifBlank { "General" },
                 "pricePaise" to item.pricePaise,
                 "imageUrl" to item.imageUrl,
+                "description" to item.description,
+                "gstPercent" to item.gstPercent,
                 "vegType" to item.dietaryTag,
+                "dietaryTag" to item.dietaryTag,
                 "isAvailable" to item.isAvailable,
                 "outOfStock" to item.outOfStock,
                 "trackStock" to item.trackStock,
@@ -295,10 +308,13 @@ class AdminAndStaffRepositoryImpl @Inject constructor(
     ): Result<Unit> = runCatching {
         val col = outletCol(orgId, outletId, FirebasePaths.COL_TABLES)
         val docRef = if (table.id.isNotBlank()) col.document(table.id) else col.document()
+        val floorName = table.section.ifBlank { "Main Hall" }
         docRef.set(
             mapOf(
                 "name" to table.name.trim(),
-                "section" to table.section.ifBlank { "Main" },
+                "floor" to floorName,
+                "zone" to floorName,
+                "section" to floorName,
                 "capacity" to table.capacity.coerceAtLeast(1),
                 "status" to table.status.name
             ),
@@ -330,9 +346,11 @@ class AdminAndStaffRepositoryImpl @Inject constructor(
             mapOf(
                 "code" to coupon.code.trim().uppercase(),
                 "title" to coupon.title.trim(),
+                "description" to coupon.title.trim(),
                 "type" to coupon.type,
                 "value" to coupon.value,
                 "maxDiscountPaise" to coupon.maxDiscountPaise,
+                "maxDiscount" to (coupon.maxDiscountPaise / 100.0),
                 "minOrder" to coupon.minOrder,
                 "active" to coupon.active,
                 "startDate" to coupon.startDate,

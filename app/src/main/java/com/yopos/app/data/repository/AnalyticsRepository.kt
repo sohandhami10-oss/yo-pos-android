@@ -55,11 +55,13 @@ class AnalyticsRepositoryImpl @Inject constructor(
                     FeedbackEntry(
                         id = d.id,
                         outletId = outletId,
-                        invoiceId = d.getString("invoiceId") ?: "",
-                        guestName = d.getString("guestName") ?: "Guest",
+                        invoiceId = d.getString("invoiceId") ?: d.getString("invoiceNumber") ?: "",
+                        guestName = d.getString("customerName") ?: d.getString("guestName") ?: "Guest",
                         rating = (d.getLong("rating") ?: 5L).toInt(),
                         comment = d.getString("comment") ?: "",
-                        createdAtMs = d.getTimestamp("createdAt")?.toDate()?.time ?: System.currentTimeMillis()
+                        createdAtMs = d.getTimestamp("createdAt")?.toDate()?.time
+                            ?: d.getLong("createdAtMs")
+                            ?: System.currentTimeMillis()
                     )
                 }
                 trySend(list)
@@ -74,15 +76,19 @@ class AnalyticsRepositoryImpl @Inject constructor(
             .addSnapshotListener { snap, _ ->
                 snap ?: return@addSnapshotListener
                 val list = snap.documents.map { d ->
+                    val inMs = (d.getLong("clockInMs") ?: 0L).takeIf { it > 0L }
+                        ?: d.getTimestamp("checkIn")?.toDate()?.time
+                    val outMs = (d.getLong("clockOutMs") ?: 0L).takeIf { it > 0L }
+                        ?: d.getTimestamp("checkOut")?.toDate()?.time
                     AttendanceRecord(
                         id = d.id,
                         outletId = outletId,
-                        staffUid = d.getString("staffUid") ?: "",
-                        staffName = d.getString("staffName") ?: "Staff",
+                        staffUid = d.getString("uid") ?: d.getString("staffUid") ?: "",
+                        staffName = d.getString("name") ?: d.getString("staffName") ?: "Staff",
                         date = d.getString("date") ?: "",
                         status = d.getString("status") ?: "PRESENT",
-                        checkInMs = d.getTimestamp("checkIn")?.toDate()?.time,
-                        checkOutMs = d.getTimestamp("checkOut")?.toDate()?.time,
+                        checkInMs = inMs,
+                        checkOutMs = outMs,
                         updatedAtMs = d.getTimestamp("updatedAt")?.toDate()?.time ?: System.currentTimeMillis()
                     )
                 }
@@ -163,7 +169,9 @@ class AnalyticsRepositoryImpl @Inject constructor(
             customerId = data["customerId"] as? String,
             customerName = data["customerName"] as? String,
             customerPhone = data["customerPhone"] as? String,
-            createdBy = data["createdBy"] as? String ?: "",
+            createdBy = (data["createdBy"] as? String)?.takeIf { it.isNotBlank() }
+                ?: (data["servedBy"] as? String)
+                ?: "",
             timestampMs = tsMs ?: System.currentTimeMillis()
         )
     }
