@@ -462,7 +462,8 @@ fun MainScaffold(
                         SupportScreen(
                             orgId = session.user.orgId,
                             outletId = session.activeOutlet?.outletId.orEmpty(),
-                            operator = session.operator
+                            operator = session.operator,
+                            config = config
                         )
                     }
                     composable(AppDestination.DIGITAL_MENU.route) {

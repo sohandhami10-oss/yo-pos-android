@@ -62,7 +62,7 @@ object InvoicePdfGenerator {
             val pageWidth = 300
             val logoExtraH = if (logoBmp != null) 62 else 0
             val qrExtraH = if (qrBmp != null) 148 else 0
-            val estimatedHeight = (390 + logoExtraH + qrExtraH + invoice.items.size * 22).coerceAtLeast(450)
+            val estimatedHeight = (432 + logoExtraH + qrExtraH + invoice.items.size * 22).coerceAtLeast(490)
 
             val doc = PdfDocument()
             val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, estimatedHeight, 1).create()
@@ -191,6 +191,22 @@ object InvoicePdfGenerator {
 
             y += 10f
             bodyPaint.textAlign = Paint.Align.CENTER
+            val carePhone = config.customerCarePhone.trim()
+            val careEmail = config.customerCareEmail.trim()
+            if (carePhone.isNotBlank() || careEmail.isNotBlank()) {
+                boldPaint.textAlign = Paint.Align.CENTER
+                canvas.drawText("Customer Care / Complaints", cx, y, boldPaint)
+                boldPaint.textAlign = Paint.Align.LEFT
+                y += 12f
+                if (carePhone.isNotBlank()) {
+                    canvas.drawText("Ph / WA: $carePhone", cx, y, bodyPaint)
+                    y += 11f
+                }
+                if (careEmail.isNotBlank()) {
+                    canvas.drawText("Email: $careEmail", cx, y, bodyPaint)
+                    y += 12f
+                }
+            }
             canvas.drawText(config.billFooter.ifBlank { "Thank you! Visit Again." }, cx, y, bodyPaint)
 
             doc.finishPage(page)
@@ -229,6 +245,14 @@ object InvoicePdfGenerator {
             append("----------------\n")
             append("*Total: ${BusinessRules.formatCurrency(invoice.grandTotalPaise, curr)}*\n")
             append("Status: ${invoice.status.key}\n")
+            val carePhone = config.customerCarePhone.trim()
+            val careEmail = config.customerCareEmail.trim()
+            if (carePhone.isNotBlank() || careEmail.isNotBlank()) {
+                append("----------------\n")
+                append("Customer Care / Complaints:\n")
+                if (carePhone.isNotBlank()) append("Ph/WA: $carePhone\n")
+                if (careEmail.isNotBlank()) append("Email: $careEmail\n")
+            }
             append(config.billFooter)
         }
         val rawPhone = (invoice.customerPhone ?: "").filter { it.isDigit() }

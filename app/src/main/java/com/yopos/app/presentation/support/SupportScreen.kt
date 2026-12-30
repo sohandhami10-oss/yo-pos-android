@@ -32,11 +32,17 @@ fun SupportScreen(
     orgId: String,
     outletId: String,
     operator: OperatorContext,
+    config: com.yopos.app.domain.model.OutletConfig = com.yopos.app.domain.model.OutletConfig(),
     viewModel: SupportViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+
+    val careEmail = config.customerCareEmail.trim().ifBlank { "kulbdrbudha817@gmail.com" }
+    val carePhone = config.customerCarePhone.trim().ifBlank { "+919913536550" }
+    val careWhatsapp = config.customerCareWhatsapp.trim().ifBlank { "+919913536550" }
+    val careWaDigits = careWhatsapp.filter { it.isDigit() }
 
     LaunchedEffect(state.message) {
         val msg = state.message ?: return@LaunchedEffect
@@ -98,7 +104,7 @@ fun SupportScreen(
                         }
                         Column {
                             Text("YO POS Support Center", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color.White)
-                            Text("24/7 Diagnostics, Guides & Ticket Support", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.85f))
+                            Text("24/7 Customer Care, Complaints & Support", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.85f))
                         }
                     }
                 }
@@ -138,33 +144,66 @@ fun SupportScreen(
                 }
             }
 
-            // Direct Contact Support
+            // Customer Care & Complaints Contact Card
             item {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilledTonalButton(
-                        onClick = {
-                            val url = "https://wa.me/?text=${Uri.encode("Hi YO POS Support, Outlet: $outletId, User: ${operator.email}")}"
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Rounded.Chat, contentDescription = null, tint = YoEmerald, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("WhatsApp")
-                    }
-                    FilledTonalButton(
-                        onClick = {
-                            val intent = Intent(Intent.ACTION_SENDTO).apply {
-                                data = Uri.parse("mailto:support@yopos.app")
-                                putExtra(Intent.EXTRA_SUBJECT, "YO POS Support ($outletId)")
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, YoEmerald.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.HeadsetMic, contentDescription = null, tint = YoEmerald)
+                            Column {
+                                Text("Customer Care & Complaints", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                                Text("For any issue, feedback, or complaint contact us directly", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            runCatching { context.startActivity(intent) }
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Rounded.Email, contentDescription = null, tint = YoPurpleLight, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Email Support")
+                        }
+                        DiagRow("Phone", carePhone, YoEmerald)
+                        DiagRow("WhatsApp", careWhatsapp, YoEmerald)
+                        DiagRow("Email", careEmail, YoPurpleLight)
+
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton(
+                                onClick = {
+                                    val msg = "Hi Customer Care, I have a complaint/query. Outlet: ${config.resName} ($outletId), User: ${operator.email}"
+                                    val url = "https://wa.me/$careWaDigits?text=${Uri.encode(msg)}"
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.Chat, contentDescription = null, tint = YoEmerald, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("WhatsApp", maxLines = 1)
+                            }
+                            FilledTonalButton(
+                                onClick = {
+                                    val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$carePhone"))
+                                    runCatching { context.startActivity(intent) }
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.Call, contentDescription = null, tint = YoBlue, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Call", maxLines = 1)
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val intent = Intent(Intent.ACTION_SENDTO).apply {
+                                    data = Uri.parse("mailto:$careEmail")
+                                    putExtra(Intent.EXTRA_SUBJECT, "YO POS Customer Care / Complaint ($outletId)")
+                                    putExtra(Intent.EXTRA_TEXT, "Outlet: ${config.resName} ($outletId)\nUser: ${operator.email}\n\nComplaint / Issue:\n")
+                                }
+                                runCatching { context.startActivity(intent) }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.Email, contentDescription = null, tint = YoPurpleLight, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Email Complaint ($careEmail)", maxLines = 1)
+                        }
                     }
                 }
             }

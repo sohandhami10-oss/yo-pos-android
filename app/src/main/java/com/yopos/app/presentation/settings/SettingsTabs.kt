@@ -59,6 +59,12 @@ fun BrandingCoreTab(
         SettingTextField("Favicon / App Icon URL", cfg.faviconUrl, { v -> onUpdate { it.copy(faviconUrl = v) } })
     }
 
+    SettingSectionCard("Customer Care & Complaints", Icons.Rounded.HeadsetMic, accent = YoEmerald) {
+        SettingTextField("Customer Care Email", cfg.customerCareEmail, { v -> onUpdate { it.copy(customerCareEmail = v) } }, keyboardType = KeyboardType.Email)
+        SettingTextField("Customer Care Phone", cfg.customerCarePhone, { v -> onUpdate { it.copy(customerCarePhone = v) } }, keyboardType = KeyboardType.Phone)
+        SettingTextField("Customer Care WhatsApp", cfg.customerCareWhatsapp, { v -> onUpdate { it.copy(customerCareWhatsapp = v) } }, keyboardType = KeyboardType.Phone)
+    }
+
     SettingSectionCard("Colors, Theme & Language", Icons.Rounded.Palette, accent = YoCrimsonLight) {
         SettingColorPicker("Primary Color (Hex)", cfg.primaryColor) { v -> onUpdate { it.copy(primaryColor = v) } }
         SettingColorPicker("Accent Color (Hex)", cfg.accentColor) { v -> onUpdate { it.copy(accentColor = v) } }

@@ -669,6 +669,14 @@ class EscPosPrinterManager @Inject constructor(
         }
 
         cmd(0x1B, 0x61, 0x01)
+        val carePhone = config.customerCarePhone.trim()
+        val careEmail = config.customerCareEmail.trim()
+        if (carePhone.isNotBlank() || careEmail.isNotBlank()) {
+            text("Customer Care / Complaints:")
+            if (carePhone.isNotBlank()) text("Ph/WA: $carePhone")
+            if (careEmail.isNotBlank()) text(careEmail.take(lineLen))
+            text("-".repeat(lineLen))
+        }
         text(config.billFooter.ifBlank { "Thank you! Visit Again." })
         text("\n\n\n")
         cmd(0x1D, 0x56, 0x00) // Cut
