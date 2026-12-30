@@ -108,7 +108,7 @@ object ReportsExportHelper {
             rows += listOf("Net Sales", BusinessRules.toRupeesString(report.netSalesPaise))
             rows += listOf("Total Orders", report.totalOrders.toString())
             rows += listOf("Avg Ticket", BusinessRules.toRupeesString(report.avgTicketPaise))
-            rows += emptyList()
+            rows.add(emptyList())
             rows += listOf("Code", "Item Name", "Category", "Qty", "Gross", "Discount", "Tax", "Net Sales")
             report.itemWise.forEach { r ->
                 rows += listOf(
