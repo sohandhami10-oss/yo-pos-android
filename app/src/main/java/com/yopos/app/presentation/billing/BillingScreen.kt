@@ -79,7 +79,7 @@ fun BillingScreen(
         base.sortedWith(
             compareBy<Invoice> { inv ->
                 when (inv.status) {
-                    BillStatus.UNPAID, BillStatus.PENDING -> 0
+                    BillStatus.UNPAID, BillStatus.PENDING, BillStatus.FAILED -> 0
                     BillStatus.PARTIALLY_PAID -> 1
                     BillStatus.PAID -> 2
                     BillStatus.VOIDED_REOPENED -> 3
