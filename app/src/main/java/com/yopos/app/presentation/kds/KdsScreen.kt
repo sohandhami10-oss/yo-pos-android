@@ -456,7 +456,8 @@ fun KdsScreen(
                                         onServe = {
                                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                             viewModel.advanceStatus(ticket, KotStatus.COMPLETED)
-                                        }
+                                        },
+                                        modifier = Modifier.animateItem()
                                     )
                                 }
                             }
@@ -489,7 +490,8 @@ fun KdsScreen(
                                         onServe = {
                                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                             viewModel.advanceStatus(ticket, KotStatus.COMPLETED)
-                                        }
+                                        },
+                                        modifier = Modifier.animateItem()
                                     )
                                 }
                                 item {
@@ -581,23 +583,30 @@ private fun KdsTicketCard(
     onPrint: () -> Unit,
     onStartPrep: () -> Unit,
     onMarkReady: () -> Unit,
-    onServe: () -> Unit
+    onServe: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val isReady = ticket.status == KotStatus.READY
     val isPreparing = ticket.status == KotStatus.PREPARING
 
-    val borderColor = when {
-        isReady -> YoEmerald.copy(alpha = 0.55f)
-        isCritical -> YoError
-        isWarn -> YoWarning
-        else -> MaterialTheme.colorScheme.outline
-    }
+    val borderColor by androidx.compose.animation.animateColorAsState(
+        targetValue = when {
+            isReady -> YoEmerald.copy(alpha = 0.55f)
+            isCritical -> YoError
+            isWarn -> YoWarning
+            else -> MaterialTheme.colorScheme.outline
+        },
+        label = "kdsTicketBorder"
+    )
 
-    val badgeColor = when {
-        isReady -> YoEmerald
-        isPreparing -> YoBlue
-        else -> YoCrimsonLight
-    }
+    val badgeColor by androidx.compose.animation.animateColorAsState(
+        targetValue = when {
+            isReady -> YoEmerald
+            isPreparing -> YoBlue
+            else -> YoCrimsonLight
+        },
+        label = "kdsTicketBadge"
+    )
 
     val channelSubtitle = when (ticket.channel) {
         OrderChannel.DINE_IN -> "Dine-In • ${ticket.table}"
@@ -615,7 +624,7 @@ private fun KdsTicketCard(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(if (isCritical) 1.8.dp else 1.dp, borderColor),
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier.padding(14.dp),

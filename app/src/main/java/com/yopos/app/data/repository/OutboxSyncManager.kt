@@ -250,6 +250,18 @@ class OutboxSyncManager @Inject constructor(
                         ),
                         SetOptions.merge()
                     )
+                    // Also mark matching KOT ticket billed so KDS drops it instantly everywhere
+                    tx.set(
+                        outletCol(FirebasePaths.COL_KOT_TICKETS).document(trackBillOrderId),
+                        mapOf(
+                            "billed" to true,
+                            "billId" to invoiceId,
+                            "orderState" to if (isBillPaid) "PAID" else "BILLED",
+                            "status" to if (isBillPaid) "COMPLETED" else "COMPLETED",
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        ),
+                        SetOptions.merge()
+                    )
                     if (!tableId.isNullOrBlank()) {
                         tx.update(
                             outletCol(FirebasePaths.COL_TABLES).document(tableId),

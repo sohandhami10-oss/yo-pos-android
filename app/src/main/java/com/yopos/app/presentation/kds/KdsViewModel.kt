@@ -70,7 +70,9 @@ class KdsViewModel @Inject constructor(
 
         observeJob?.cancel()
         observeJob = viewModelScope.launch {
-            opsRepo.observeActiveKots(outletId).collectLatest { list ->
+            val hiddenStates = setOf("BILLED", "BILL_GENERATED", "PARTIALLY_PAID", "PAID", "COMPLETED", "SETTLED", "VOID", "VOIDED", "CANCELLED")
+            opsRepo.observeActiveKots(outletId).collectLatest { raw ->
+                val list = raw.filter { it.orderState.name.uppercase() !in hiddenStates }
                 val newTickets = list.filter { it.status == KotStatus.NEW && !knownKotIds.contains(it.id) }
                 if (knownKotIds.isNotEmpty() && newTickets.isNotEmpty() && _uiState.value.voiceEnabled) {
                     newTickets.forEach { t ->

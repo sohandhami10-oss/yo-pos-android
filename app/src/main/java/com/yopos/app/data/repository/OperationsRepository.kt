@@ -90,12 +90,40 @@ class OperationsRepositoryImpl @Inject constructor(
         stopSync()
         fun col(name: String) = firestore.collection(FirebasePaths.outletCollection(orgId, outletId, name))
 
-        // KDS active tickets
+        // KDS active tickets (auto-hide any order/KOT once a bill is generated or paid)
+        val hiddenOrderStates = setOf("BILLED", "BILL_GENERATED", "PARTIALLY_PAID", "PAID", "COMPLETED", "SETTLED", "VOID", "VOIDED", "CANCELLED")
+        var rawKots = emptyList<KotTicketEntity>()
+        var billedOrderIds = emptySet<String>()
+        var billedTableLatestMs = emptyMap<String, Long>()
+
+        fun emitActiveKots() {
+            val filtered = rawKots.filter { kot ->
+                val stateUpper = kot.orderState.uppercase()
+                if (stateUpper in hiddenOrderStates) return@filter false
+                if (!kot.orderId.isNullOrBlank() && kot.orderId in billedOrderIds) return@filter false
+                if (kot.id in billedOrderIds) return@filter false
+                if (kot.channel.equals("DINE_IN", ignoreCase = true) && kot.table.isNotBlank()) {
+                    val billedTs = billedTableLatestMs[kot.table.trim().uppercase()]
+                    if (billedTs != null && billedTs >= (kot.timestampMs - 5_000L)) {
+                        return@filter false
+                    }
+                }
+                true
+            }
+            scope.launch {
+                operationsDao.clearKots(outletId)
+                operationsDao.upsertKots(filtered)
+            }
+        }
+
         listeners += col(FirebasePaths.COL_KOT_TICKETS)
             .whereIn("status", listOf("NEW", "PREPARING", "READY"))
             .addSnapshotListener { snap, _ ->
                 snap ?: return@addSnapshotListener
-                val list = snap.documents.map { d ->
+                rawKots = snap.documents.mapNotNull { d ->
+                    if (d.getBoolean("billed") == true) return@mapNotNull null
+                    val orderState = (d.getString("orderState") ?: "SENT_TO_KITCHEN").uppercase()
+                    if (orderState in hiddenOrderStates) return@mapNotNull null
                     @Suppress("UNCHECKED_CAST")
                     val rawItems = d.get("items") as? List<Map<String, Any?>> ?: emptyList()
                     val items = rawItems.map { m ->
@@ -116,17 +144,42 @@ class OperationsRepositoryImpl @Inject constructor(
                         channel = d.getString("channel") ?: "DINE_IN",
                         items = items,
                         status = d.getString("status") ?: "NEW",
-                        orderState = d.getString("orderState") ?: "SENT_TO_KITCHEN",
+                        orderState = orderState,
                         tokenNumber = d.getLong("tokenNumber")?.toInt(),
                         createdBy = d.getString("user") ?: "",
                         timestampMs = d.getTimestamp("timestamp")?.toDate()?.time ?: System.currentTimeMillis(),
                         updatedAtMs = d.getTimestamp("updatedAt")?.toDate()?.time ?: System.currentTimeMillis()
                     )
                 }
-                scope.launch {
-                    operationsDao.clearKots(outletId)
-                    operationsDao.upsertKots(list)
+                emitActiveKots()
+            }
+
+        // Listen to recent invoices so generated/paid bills immediately remove matching orders from KDS
+        listeners += col(FirebasePaths.COL_INVOICES)
+            .orderBy("timestamp", Query.Direction.DESCENDING)
+            .limit(120)
+            .addSnapshotListener { snap, _ ->
+                snap ?: return@addSnapshotListener
+                val ids = mutableSetOf<String>()
+                val tableTs = mutableMapOf<String, Long>()
+                snap.documents.forEach { d ->
+                    val status = (d.getString("status") ?: "").uppercase()
+                    if (status == "VOIDED_REOPENED") return@forEach
+                    ids.add(d.id)
+                    d.getString("orderId")?.takeIf { it.isNotBlank() }?.let { ids.add(it) }
+                    d.getString("invoiceNumber")?.takeIf { it.isNotBlank() }?.let { ids.add(it) }
+                    val table = d.getString("table")?.trim()?.uppercase()
+                    if (!table.isNullOrBlank()) {
+                        val ts = d.getTimestamp("timestamp")?.toDate()?.time
+                            ?: d.getTimestamp("updatedAt")?.toDate()?.time
+                            ?: System.currentTimeMillis()
+                        val prev = tableTs[table]
+                        if (prev == null || ts > prev) tableTs[table] = ts
+                    }
                 }
+                billedOrderIds = ids
+                billedTableLatestMs = tableTs
+                emitActiveKots()
             }
 
         // Waitlist

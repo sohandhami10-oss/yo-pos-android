@@ -723,77 +723,15 @@ fun MainScaffold(
         )
     }
 
-    // Live KDS Incoming Order Popup (shows on Kitchen role logins even from another tab)
+    // Eye-catching animated KDS Incoming Order Popup (shows on Kitchen role logins even from another tab)
     incomingKdsAlert?.takeIf { shouldRunKdsAlerts && config.kdsPopupAlertEnabled }?.let { alert ->
-        AlertDialog(
-            onDismissRequest = { KdsAlertBus.dismiss() },
-            containerColor = Color(0xFF101724),
-            icon = {
-                Icon(
-                    imageVector = Icons.Rounded.NotificationsActive,
-                    contentDescription = null,
-                    tint = Color(0xFFDC143C),
-                    modifier = Modifier.size(34.dp)
-                )
+        com.yopos.app.presentation.kds.KdsIncomingOrderPopup(
+            alert = alert,
+            onAcceptAndPrep = {
+                KdsAlertService.acceptKot(context, alert)
+                navigateTo(AppDestination.KDS)
             },
-            title = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "NEW KITCHEN ORDER!",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color(0xFFF8FAFC)
-                    )
-                    Text(
-                        text = "${alert.table} • ${alert.channel} • By ${alert.waitStaff}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = YoEmerald,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    alert.itemsSummary.take(8).forEach { line ->
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = Color(0xFF171F30),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = line,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFFF8FAFC),
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                            )
-                        }
-                    }
-                    if (alert.itemsSummary.size > 8) {
-                        Text(
-                            "+${alert.itemsSummary.size - 8} more item(s)…",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFCBD5E1)
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        KdsAlertService.acceptKot(context, alert)
-                        navigateTo(AppDestination.KDS)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = YoEmerald, contentColor = Color(0xFF042F1E))
-                ) {
-                    Text("Accept & Start Prep", fontWeight = FontWeight.ExtraBold)
-                }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = { KdsAlertBus.dismiss() }) {
-                    Text("Stop Ring")
-                }
-            }
+            onStopRing = { KdsAlertBus.dismiss() }
         )
     }
 }

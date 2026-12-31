@@ -68,13 +68,24 @@ fun BillingScreen(
     }
 
     val filteredInvoices = remember(state.invoices, state.filter) {
-        when (state.filter) {
+        val base = when (state.filter) {
             BillFilter.ALL -> state.invoices
             BillFilter.UNPAID -> state.invoices.filter { it.status == BillStatus.UNPAID || it.status == BillStatus.PENDING }
             BillFilter.PARTIAL -> state.invoices.filter { it.status == BillStatus.PARTIALLY_PAID }
             BillFilter.PAID -> state.invoices.filter { it.status == BillStatus.PAID }
             BillFilter.VOIDED -> state.invoices.filter { it.status == BillStatus.VOIDED_REOPENED }
         }
+        // Unpaid & Partial bills ALWAYS stay on top; Paid & Voided move to the bottom
+        base.sortedWith(
+            compareBy<Invoice> { inv ->
+                when (inv.status) {
+                    BillStatus.UNPAID, BillStatus.PENDING -> 0
+                    BillStatus.PARTIALLY_PAID -> 1
+                    BillStatus.PAID -> 2
+                    BillStatus.VOIDED_REOPENED -> 3
+                }
+            }.thenByDescending { it.timestampMs }
+        )
     }
 
     val openCount = remember(state.invoices) {
@@ -174,12 +185,21 @@ fun BillingScreen(
                     contentPadding = PaddingValues(bottom = 24.dp)
                 ) {
                     items(filteredInvoices, key = { it.id }) { inv ->
-                        val (pillColor, pillText) = when (inv.status) {
+                        val (targetPillColor, pillText) = when (inv.status) {
                             BillStatus.PAID -> YoEmerald to "Paid"
                             BillStatus.PARTIALLY_PAID -> YoBlue to "Partial"
                             BillStatus.VOIDED_REOPENED -> YoCrimson to "Voided"
                             else -> YoWarning to "Unpaid"
                         }
+                        val pillColor by androidx.compose.animation.animateColorAsState(
+                            targetValue = targetPillColor,
+                            label = "billPillColor"
+                        )
+                        val isPaidOrVoid = inv.status == BillStatus.PAID || inv.status == BillStatus.VOIDED_REOPENED
+                        val cardBorder by androidx.compose.animation.animateColorAsState(
+                            targetValue = if (isPaidOrVoid) MaterialTheme.colorScheme.outline.copy(alpha = 0.55f) else pillColor.copy(alpha = 0.45f),
+                            label = "billCardBorder"
+                        )
                         val timeStr = remember(inv.timestampMs) {
                             SimpleDateFormat("hh:mm a", Locale.US).format(Date(inv.timestampMs))
                         }
@@ -187,8 +207,9 @@ fun BillingScreen(
                         Surface(
                             onClick = { viewModel.selectInvoice(inv) },
                             shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                            color = if (isPaidOrVoid) MaterialTheme.colorScheme.surface.copy(alpha = 0.72f) else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(if (isPaidOrVoid) 1.dp else 1.2.dp, cardBorder),
+                            modifier = Modifier.animateItem()
                         ) {
                             Row(
                                 modifier = Modifier
